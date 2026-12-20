@@ -106,6 +106,7 @@
   const accountAvatar = $("#accountAvatar");
   const accountUploads = $("#accountUploads");
   const deleteAccountForm = $("#deleteAccountForm");
+  const usernameForm = $("#usernameForm");
 
   /* ---------- Ikone ---------- */
   const ICON_HEART =
@@ -140,9 +141,36 @@
     toastTimer = setTimeout(() => toastEl.classList.remove("is-visible"), 2600);
   }
 
+  // Dok je neki prozor otvoren, pozadina se "zamrzne" na mjestu.
+  // (iPhone ignoriše obično overflow:hidden, pa se tijelo stranice fiksira.)
+  let savedScrollY = 0;
+  let scrollLocked = false;
+
   function lockScroll(on) {
     const anyOpen = on || isAnyOverlayOpen();
-    document.body.classList.toggle("is-locked", anyOpen);
+    if (anyOpen && !scrollLocked) {
+      savedScrollY = window.scrollY || window.pageYOffset || 0;
+      const body = document.body;
+      body.style.position = "fixed";
+      body.style.top = `-${savedScrollY}px`;
+      body.style.left = "0";
+      body.style.right = "0";
+      body.style.width = "100%";
+      body.classList.add("is-locked");
+      document.documentElement.classList.add("is-locked");
+      scrollLocked = true;
+    } else if (!anyOpen && scrollLocked) {
+      const body = document.body;
+      body.style.position = "";
+      body.style.top = "";
+      body.style.left = "";
+      body.style.right = "";
+      body.style.width = "";
+      body.classList.remove("is-locked");
+      document.documentElement.classList.remove("is-locked");
+      window.scrollTo(0, savedScrollY);
+      scrollLocked = false;
+    }
   }
 
   /* ---------- Podaci ---------- */
@@ -915,6 +943,18 @@
     return { id: u.id, email: u.email, name };
   }
 
+  // Pravo korisničko ime je u tabeli "profiles" (isto ono koje se vidi na slikama)
+  async function loadProfileName() {
+    if (!db || !state.currentUser) return;
+    const uid = state.currentUser.id;
+    const { data, error } = await db.from("profiles").select("username").eq("id", uid).single();
+    if (error || !data || !state.currentUser || state.currentUser.id !== uid) return;
+    if (data.username && data.username !== state.currentUser.name) {
+      state.currentUser.name = data.username;
+      renderAuthArea();
+    }
+  }
+
   /* ---------- Upload ---------- */
   let selectedFile = null;
   let selectedCollection = "";
@@ -1127,6 +1167,7 @@
       chips.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.collection === pin.collection)));
     }
     applyFilters(true);
+    savedScrollY = 0;
     window.scrollTo({ top: 0, behavior: "smooth" });
     toast("Slika je objavljena");
   });
@@ -1359,6 +1400,10 @@
   async function openAccount() {
     const user = state.currentUser;
     if (!user) return;
+    usernameForm.reset();
+    usernameForm.elements.username.value = user.name;
+    clearErrors(usernameForm);
+    setBusy(usernameForm, false);
     accountName.textContent = user.name;
     accountEmail.textContent = user.email || "";
     accountAvatar.textContent = user.name.charAt(0);
@@ -1415,6 +1460,60 @@
     toast("Tvoj račun i sve tvoje slike su obrisani");
   });
 
+  /* ---------- Promjena korisničkog imena ---------- */
+  const USERNAME_RE = /^[\p{L}\p{N}._-]{2,40}$/u;
+
+  usernameForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    clearErrors(usernameForm);
+    const user = state.currentUser;
+    if (!user) return;
+    const name = usernameForm.elements.username.value.trim();
+
+    if (name === user.name) return fail(usernameForm, "username", "To je već tvoje ime.");
+    if (!USERNAME_RE.test(name)) {
+      return fail(usernameForm, "username", "Ime mora imati 2–40 znakova: slova, brojevi, tačka, _ ili -.");
+    }
+    if (!db) {
+      user.name = name;
+      renderAuthArea();
+      accountName.textContent = name;
+      accountAvatar.textContent = name.charAt(0);
+      return toast("Ime je promijenjeno");
+    }
+
+    setBusy(usernameForm, true);
+    if (name.toLowerCase() !== user.name.toLowerCase()) {
+      const avail = await db.rpc("username_available", { name });
+      if (!avail.error && avail.data === false) {
+        setBusy(usernameForm, false);
+        return fail(usernameForm, "username", "To ime je zauzeto. Izaberi drugo.");
+      }
+    }
+    const { error } = await db.from("profiles").update({ username: name }).eq("id", user.id);
+    setBusy(usernameForm, false);
+    if (error) {
+      if (error.code === "23505") return fail(usernameForm, "username", "To ime je zauzeto. Izaberi drugo.");
+      console.error(error);
+      return fail(usernameForm, null, "Ime nije promijenjeno. Pokušaj ponovo.");
+    }
+
+    // Zapamti ime i u podacima prijave, pa ažuriraj prikaz svuda
+    db.auth.updateUser({ data: { username: name } }).catch(() => {});
+    user.name = name;
+    accountName.textContent = name;
+    accountAvatar.textContent = name.charAt(0);
+    renderAuthArea();
+    state.remote.forEach((p) => {
+      if (p.ownerId === user.id) {
+        p.user = name;
+        cardCache.delete(p.key);
+      }
+    });
+    applyFilters(false);
+    toast("Ime je promijenjeno");
+  });
+
   /* ---------- Tastatura ---------- */
   function isAnyOverlayOpen() {
     return [viewer, authModal, uploadModal, reportModal, adminModal, accountModal].some((el) => el.classList.contains("is-open"));
@@ -1468,6 +1567,7 @@
       if (before !== after) {
         // Supabase preporučuje da se ne čeka unutar ovog callbacka
         setTimeout(async () => {
+          await loadProfileName();
           await checkAdmin();
           if (state.isAdmin) {
             // admin vidi i skrivene objave

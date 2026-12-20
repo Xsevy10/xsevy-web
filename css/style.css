@@ -1051,6 +1051,15 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
   .admin-btn { padding: 0 10px; }
 }
 
+/* Promjena imena */
+.username-form { margin-bottom: 18px; gap: 6px; }
+.field-inline { display: flex; gap: 8px; }
+.field-inline input { flex: 1; min-width: 0; }
+.field-inline .btn { flex: none; height: 48px; border-radius: var(--r-md); }
+
+/* Zaključana pozadina dok je prozor otvoren */
+html.is-locked, body.is-locked { overflow: hidden; overscroll-behavior: none; }
+
 /* ---------- Footer ---------- */
 .footer {
   margin: 20px 22px 22px;

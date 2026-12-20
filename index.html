@@ -300,6 +300,17 @@
         <div><dt>Objave</dt><dd id="accountUploads"></dd></div>
       </dl>
 
+      <form class="auth-form username-form" id="usernameForm" novalidate>
+        <label class="field">
+          <span>Korisničko ime</span>
+          <div class="field-inline">
+            <input name="username" type="text" maxlength="40" autocomplete="username" autocapitalize="off" spellcheck="false" />
+            <button class="btn btn-primary" type="submit">Sačuvaj</button>
+          </div>
+        </label>
+        <p class="form-error" aria-live="polite"></p>
+      </form>
+
       <form class="danger-zone auth-form" id="deleteAccountForm" novalidate>
         <p class="danger-title">Obriši račun</p>
         <p class="danger-text">Trajno se brišu tvoj račun, sve tvoje slike i lajkovi. Ovo se ne može vratiti.</p>
