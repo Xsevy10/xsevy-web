@@ -640,6 +640,7 @@
     }
   });
 
+
   /* ---------- Prijava / registracija ---------- */
   const AUTH_TITLES = { login: "Dobro došao nazad", register: "Napravi svoj račun" };
 
@@ -720,12 +721,78 @@
     if (/email not confirmed/i.test(msg)) return "Prvo potvrdi email (provjeri inbox).";
     if (/already registered|already exists/i.test(msg)) return "Račun s ovim emailom već postoji.";
     if (/password should be at least/i.test(msg)) return "Lozinka je prekratka.";
-    if (/rate limit|too many/i.test(msg)) return "Previše pokušaja. Sačekaj malo pa probaj ponovo.";
+    if (/email rate limit/i.test(msg)) return "Previše registracija u kratkom roku. Probaj ponovo za sat vremena.";
+    if (/rate limit|too many/i.test(msg)) return "Previše pokušaja. Sačekaj nekoliko minuta pa probaj ponovo.";
     if (/failed to fetch|network/i.test(msg)) return "Nema veze sa serverom. Provjeri internet.";
     return msg || "Nešto nije u redu. Pokušaj ponovo.";
   }
 
-  const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
+  /* ---------- Provjera emaila ---------- */
+  // Česte greške u kucanju poznatih domena
+  const EMAIL_TYPOS = {
+    "gmial.com": "gmail.com", "gmai.com": "gmail.com", "gmal.com": "gmail.com", "gamil.com": "gmail.com",
+    "gmail.co": "gmail.com", "gmail.con": "gmail.com", "gmail.cm": "gmail.com", "gnail.com": "gmail.com",
+    "hotmial.com": "hotmail.com", "hotmai.com": "hotmail.com", "hotmail.co": "hotmail.com", "hotmail.con": "hotmail.com",
+    "outlok.com": "outlook.com", "outlook.co": "outlook.com", "outlook.con": "outlook.com",
+    "yaho.com": "yahoo.com", "yahoo.co": "yahoo.com", "yahoo.con": "yahoo.com",
+    "icloud.co": "icloud.com", "icoud.com": "icloud.com"
+  };
+
+  // Servisi za privremene (jednokratne) emailove
+  const DISPOSABLE_DOMAINS = [
+    "mailinator.com", "yopmail.com", "guerrillamail.com", "guerrillamail.net", "sharklasers.com",
+    "10minutemail.com", "10minutemail.net", "tempmail.com", "temp-mail.org", "tempmail.net",
+    "throwawaymail.com", "trashmail.com", "getnada.com", "dispostable.com", "maildrop.cc",
+    "fakeinbox.com", "mintemail.com", "mohmal.com", "emailondeck.com", "tempail.com"
+  ];
+
+  // Vraća null ako je email u redu, a inače poruku o grešci
+  function emailProblem(raw, strict) {
+    const v = String(raw || "").trim().toLowerCase();
+    if (!v) return "Upiši email adresu.";
+    if (v.length > 254) return "Email adresa je preduga.";
+    if ((v.match(/@/g) || []).length !== 1) return "Email adresa mora imati tačno jedan znak @.";
+
+    const [local, domain] = v.split("@");
+    if (!local) return "Fali dio prije znaka @.";
+    if (!domain) return "Fali dio poslije znaka @ (npr. gmail.com).";
+    if (local.length > 64) return "Dio prije znaka @ je predug.";
+    if (!/^[a-z0-9._%+-]+$/.test(local)) return "Email sadrži nedozvoljene znakove (dozvoljeno: slova, brojevi, . _ % + -).";
+    if (local.startsWith(".") || local.endsWith(".") || local.includes("..")) return "Tačka ne smije biti na početku, na kraju ili dvije zaredom.";
+
+    const labels = domain.split(".");
+    if (labels.length < 2) return "Domena nije potpuna (npr. gmail.com).";
+    for (const label of labels) {
+      if (!label) return "Domena ima višak tačaka.";
+      if (label.length > 63 || !/^[a-z0-9-]+$/.test(label) || label.startsWith("-") || label.endsWith("-")) {
+        return "Domena nije ispravna.";
+      }
+    }
+    if (!/^[a-z]{2,}$/.test(labels[labels.length - 1])) return "Završetak domene nije ispravan (npr. .com, .ba).";
+
+    if (strict) {
+      if (EMAIL_TYPOS[domain]) return `Da li si mislio ${local}@${EMAIL_TYPOS[domain]}?`;
+      if (DISPOSABLE_DOMAINS.includes(domain)) return "Privremeni emailovi nisu dozvoljeni. Upiši svoj pravi email.";
+    }
+    return null;
+  }
+
+  const isEmail = (v) => emailProblem(v, false) === null;
+
+  // Provjera čim korisnik izađe iz polja (bez čekanja na klik)
+  [loginForm, registerForm].forEach((form) => {
+    const input = form.elements.email;
+    const strict = form === registerForm;
+    input.addEventListener("blur", () => {
+      if (!input.value.trim()) return;
+      const problem = emailProblem(input.value, strict);
+      input.classList.toggle("is-invalid", !!problem);
+      const err = form.querySelector(".form-error");
+      if (problem) err.textContent = problem;
+      else if (err.textContent && !err.classList.contains("is-info")) err.textContent = "";
+    });
+    input.addEventListener("input", () => input.classList.remove("is-invalid"));
+  });
 
   registerForm.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -737,7 +804,8 @@
     const confirm = f.confirm.value;
 
     if (name.length < 2) return fail(registerForm, "name", "Upiši ime (bar 2 slova).");
-    if (!isEmail(email)) return fail(registerForm, "email", "Email adresa nije ispravna.");
+    const emailErr = emailProblem(email, true);
+    if (emailErr) return fail(registerForm, "email", emailErr);
     if (password.length < 6) return fail(registerForm, "password", "Lozinka mora imati bar 6 znakova.");
     if (password !== confirm) return fail(registerForm, "confirm", "Lozinke se ne podudaraju.");
 
@@ -788,7 +856,8 @@
     const email = f.email.value.trim().toLowerCase();
     const password = f.password.value;
 
-    if (!isEmail(email)) return fail(loginForm, "email", "Email adresa nije ispravna.");
+    const loginEmailErr = emailProblem(email, false);
+    if (loginEmailErr) return fail(loginForm, "email", loginEmailErr);
     if (!password) return fail(loginForm, "password", "Upiši lozinku.");
 
     if (!db) {
