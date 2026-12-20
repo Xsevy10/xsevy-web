@@ -1,374 +1,274 @@
 <!DOCTYPE html>
 <html lang="bs" data-theme="light">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>xsevy</title>
-    <meta
-      name="description"
-      content="xsevy — mjesto za slike koje vrijedi sačuvati."
-    />
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>xsevy</title>
+  <meta name="description" content="xsevy — mjesto za slike koje vrijedi sačuvati." />
 
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600&display=swap"
-      rel="stylesheet"
-    />
-    <link rel="stylesheet" href="css/style.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
 
-    <!-- Tema se postavlja prije iscrtavanja da ne bi bljesnula pogrešna boja -->
-    <script>
-      (function () {
-        var dark =
-          window.matchMedia &&
-          window.matchMedia("(prefers-color-scheme: dark)").matches;
-        document.documentElement.setAttribute(
-          "data-theme",
-          dark ? "dark" : "light"
-        );
-      })();
-    </script>
-  </head>
-  <body>
-    <!-- ===== Gornja traka ===== -->
-    <header class="topbar">
-      <a class="brand" href="#" aria-label="xsevy početna">
-        xsevy<span class="brand-dot" aria-hidden="true"></span>
-      </a>
+  <!-- Tema se postavlja prije iscrtavanja da ne bi bljesnula pogrešna boja -->
+  <script>
+    (function () {
+      var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    })();
+  </script>
+</head>
+<body>
 
-      <div class="topbar-right">
-        <label class="search" for="searchInput">
-          <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="11" cy="11" r="7" />
-            <path d="m20 20-3.6-3.6" />
+  <!-- ===== Gornja traka ===== -->
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="xsevy početna">
+      xsevy<span class="brand-dot" aria-hidden="true"></span>
+    </a>
+
+    <div class="topbar-right">
+      <label class="search" for="searchInput">
+        <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-3.6-3.6" />
+        </svg>
+        <input id="searchInput" type="search" placeholder="Pretraži slike, ljude, kategorije" autocomplete="off" />
+        <kbd class="search-kbd" aria-hidden="true">/</kbd>
+      </label>
+
+      <button class="upload-btn" id="uploadBtn" type="button" aria-label="Objavi sliku" title="Objavi sliku">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M7.5 9.5 12 5l4.5 4.5" /><path d="M5 15v2.5A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5V15" /></svg>
+      </button>
+
+      <button class="theme-toggle" id="themeToggle" type="button" role="switch" aria-checked="false" aria-label="Tamni način">
+        <span class="theme-knob">
+          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
           </svg>
-          <input
-            id="searchInput"
-            type="search"
-            placeholder="Pretraži slike, ljude, kategorije"
-            autocomplete="off"
-          />
-          <kbd class="search-kbd" aria-hidden="true">/</kbd>
-        </label>
+          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />
+          </svg>
+        </span>
+      </button>
 
-        <button
-          class="theme-toggle"
-          id="themeToggle"
-          type="button"
-          role="switch"
-          aria-checked="false"
-          aria-label="Tamni način"
-        >
-          <span class="theme-knob">
-            <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="4" />
-              <path
-                d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
-              />
+      <div class="auth" id="authArea">
+        <button class="btn btn-ghost" type="button" data-auth-open="login">Prijava</button>
+        <button class="btn btn-primary" type="button" data-auth-open="register">Registracija</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===== Kategorije ===== -->
+  <nav class="chips" id="chips" aria-label="Kategorije"></nav>
+
+  <!-- ===== Mreža slika ===== -->
+  <main class="feed">
+    <div class="grid" id="grid" aria-live="polite"></div>
+
+    <div class="empty" id="empty" hidden>
+      <p class="empty-title">Ništa ovdje.</p>
+      <p class="empty-text">Pokušaj s drugim imenom ili kategorijom.</p>
+    </div>
+  </main>
+
+  <!-- ===== Pregled slike ===== -->
+  <div class="viewer" id="viewer" aria-hidden="true">
+    <div class="viewer-backdrop" data-viewer-close></div>
+
+    <button class="viewer-nav viewer-prev" id="viewerPrev" type="button" aria-label="Prethodna slika">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+    </button>
+
+    <div class="viewer-card" role="dialog" aria-modal="true" aria-label="Pregled slike">
+      <div class="viewer-media">
+        <img id="viewerImg" alt="" />
+      </div>
+
+      <aside class="viewer-panel">
+        <div class="panel-head">
+          <div class="uploader">
+            <span class="avatar" id="viewerAvatar"></span>
+            <div class="uploader-text">
+              <strong id="viewerUser"></strong>
+              <span id="viewerCollection"></span>
+            </div>
+          </div>
+          <button class="icon-btn" type="button" data-viewer-close aria-label="Zatvori">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+
+        <h2 class="viewer-title" id="viewerTitle"></h2>
+
+        <div class="like-block">
+          <div class="like-count">
+            <span class="like-number" id="likeCount">0</span>
+            <span class="like-label">sviđanja</span>
+          </div>
+          <button class="like-btn" id="likeBtn" type="button" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.6 4.5 7.1 4.5c2 0 3.4 1 4.9 2.8 1.5-1.8 2.9-2.8 4.9-2.8 3.5 0 5.7 3.5 4.4 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z" />
             </svg>
-            <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />
-            </svg>
-          </span>
+            <span id="likeText">Sviđa mi se</span>
+          </button>
+        </div>
+
+        <button class="btn btn-primary btn-block" id="downloadBtn" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14" /></svg>
+          <span>Preuzmi</span>
         </button>
 
-        <div class="auth" id="authArea">
-          <button class="btn btn-ghost" type="button" data-auth-open="login">
-            Prijava
-          </button>
-          <button
-            class="btn btn-primary"
-            type="button"
-            data-auth-open="register"
-          >
-            Registracija
-          </button>
-        </div>
-      </div>
-    </header>
+        <button class="btn btn-danger btn-block" id="deleteBtn" type="button" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></svg>
+          <span>Obriši objavu</span>
+        </button>
 
-    <!-- ===== Kategorije ===== -->
-    <nav class="chips" id="chips" aria-label="Kategorije"></nav>
+        <dl class="meta">
+          <div><dt>Dimenzije</dt><dd id="viewerSize"></dd></div>
+          <div><dt>Objavljeno</dt><dd id="viewerDate"></dd></div>
+        </dl>
 
-    <!-- ===== Mreža slika ===== -->
-    <main class="feed">
-      <div class="grid" id="grid" aria-live="polite"></div>
-
-      <div class="empty" id="empty" hidden>
-        <p class="empty-title">Ništa ovdje.</p>
-        <p class="empty-text">Pokušaj s drugim imenom ili kategorijom.</p>
-      </div>
-    </main>
-
-    <!-- ===== Pregled slike ===== -->
-    <div class="viewer" id="viewer" aria-hidden="true">
-      <div class="viewer-backdrop" data-viewer-close></div>
-
-      <button
-        class="viewer-nav viewer-prev"
-        id="viewerPrev"
-        type="button"
-        aria-label="Prethodna slika"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="m15 18-6-6 6-6" />
-        </svg>
-      </button>
-
-      <div
-        class="viewer-card"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Pregled slike"
-      >
-        <div class="viewer-media">
-          <img id="viewerImg" alt="" />
-        </div>
-
-        <aside class="viewer-panel">
-          <div class="panel-head">
-            <div class="uploader">
-              <span class="avatar" id="viewerAvatar"></span>
-              <div class="uploader-text">
-                <strong id="viewerUser"></strong>
-                <span id="viewerCollection"></span>
-              </div>
-            </div>
-            <button
-              class="icon-btn"
-              type="button"
-              data-viewer-close
-              aria-label="Zatvori"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M6 6l12 12M18 6 6 18" />
-              </svg>
-            </button>
-          </div>
-
-          <h2 class="viewer-title" id="viewerTitle"></h2>
-
-          <div class="like-block">
-            <div class="like-count">
-              <span class="like-number" id="likeCount">0</span>
-              <span class="like-label">sviđanja</span>
-            </div>
-            <button
-              class="like-btn"
-              id="likeBtn"
-              type="button"
-              aria-pressed="false"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.6 4.5 7.1 4.5c2 0 3.4 1 4.9 2.8 1.5-1.8 2.9-2.8 4.9-2.8 3.5 0 5.7 3.5 4.4 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"
-                />
-              </svg>
-              <span id="likeText">Sviđa mi se</span>
-            </button>
-          </div>
-
-          <button
-            class="btn btn-primary btn-block"
-            id="downloadBtn"
-            type="button"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 4v11M7 10.5l5 5 5-5M5 20h14" />
-            </svg>
-            <span>Preuzmi</span>
-          </button>
-
-          <dl class="meta">
-            <div>
-              <dt>Dimenzije</dt>
-              <dd id="viewerSize"></dd>
-            </div>
-            <div>
-              <dt>Objavljeno</dt>
-              <dd id="viewerDate"></dd>
-            </div>
-          </dl>
-
-          <p class="viewer-hint">
-            Strelice na tastaturi za sljedeću sliku, Esc za izlaz.
-          </p>
-        </aside>
-      </div>
-
-      <button
-        class="viewer-nav viewer-next"
-        id="viewerNext"
-        type="button"
-        aria-label="Sljedeća slika"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="m9 18 6-6-6-6" />
-        </svg>
-      </button>
+        <p class="viewer-hint">Strelice na tastaturi za sljedeću sliku, Esc za izlaz.</p>
+      </aside>
     </div>
 
-    <!-- ===== Prijava / Registracija ===== -->
-    <div class="modal" id="authModal" aria-hidden="true">
-      <div class="modal-backdrop" data-auth-close></div>
+    <button class="viewer-nav viewer-next" id="viewerNext" type="button" aria-label="Sljedeća slika">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+    </button>
+  </div>
 
-      <div
-        class="modal-card"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="authTitle"
-      >
-        <button
-          class="icon-btn modal-close"
-          type="button"
-          data-auth-close
-          aria-label="Zatvori"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M6 6l12 12M18 6 6 18" />
-          </svg>
-        </button>
+  <!-- ===== Prijava / Registracija ===== -->
+  <div class="modal" id="authModal" aria-hidden="true">
+    <div class="modal-backdrop" data-auth-close></div>
 
-        <p class="modal-brand">xsevy</p>
-        <h2 class="modal-title" id="authTitle">Dobro došao nazad</h2>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+      <button class="icon-btn modal-close" type="button" data-auth-close aria-label="Zatvori">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
 
-        <div class="segmented" role="tablist">
-          <span class="segmented-pill" aria-hidden="true"></span>
-          <button
-            type="button"
-            role="tab"
-            data-auth-tab="login"
-            aria-selected="true"
-          >
-            Prijava
-          </button>
-          <button
-            type="button"
-            role="tab"
-            data-auth-tab="register"
-            aria-selected="false"
-          >
-            Registracija
-          </button>
-        </div>
+      <p class="modal-brand">xsevy</p>
+      <h2 class="modal-title" id="authTitle">Dobro došao nazad</h2>
 
-        <form class="auth-form" id="loginForm" novalidate>
-          <label class="field">
-            <span>Email</span>
-            <input
-              name="email"
-              type="email"
-              autocomplete="email"
-              placeholder="ime@primjer.com"
-            />
-          </label>
+      <div class="segmented" role="tablist">
+        <span class="segmented-pill" aria-hidden="true"></span>
+        <button type="button" role="tab" data-auth-tab="login" aria-selected="true">Prijava</button>
+        <button type="button" role="tab" data-auth-tab="register" aria-selected="false">Registracija</button>
+      </div>
+
+      <form class="auth-form" id="loginForm" novalidate>
+        <label class="field">
+          <span>Email</span>
+          <input name="email" type="email" autocomplete="email" placeholder="ime@primjer.com" />
+        </label>
+        <label class="field">
+          <span>Lozinka</span>
+          <input name="password" type="password" autocomplete="current-password" placeholder="Najmanje 6 znakova" />
+        </label>
+        <p class="form-error" aria-live="polite"></p>
+        <button class="btn btn-primary btn-block" type="submit">Prijavi se</button>
+        <p class="form-switch">Nemaš račun? <button type="button" data-auth-tab="register">Napravi ga</button></p>
+      </form>
+
+      <form class="auth-form" id="registerForm" novalidate hidden>
+        <label class="field">
+          <span>Ime</span>
+          <input name="name" type="text" autocomplete="name" placeholder="Kako da te zovemo" />
+        </label>
+        <label class="field">
+          <span>Email</span>
+          <input name="email" type="email" autocomplete="email" placeholder="ime@primjer.com" />
+        </label>
+        <div class="field-row">
           <label class="field">
             <span>Lozinka</span>
-            <input
-              name="password"
-              type="password"
-              autocomplete="current-password"
-              placeholder="Najmanje 6 znakova"
-            />
+            <input name="password" type="password" autocomplete="new-password" placeholder="Min. 6 znakova" />
           </label>
-          <p class="form-error" aria-live="polite"></p>
-          <button class="btn btn-primary btn-block" type="submit">
-            Prijavi se
-          </button>
-          <p class="form-switch">
-            Nemaš račun?
-            <button type="button" data-auth-tab="register">Napravi ga</button>
-          </p>
-        </form>
+          <label class="field">
+            <span>Ponovi</span>
+            <input name="confirm" type="password" autocomplete="new-password" placeholder="Ista lozinka" />
+          </label>
+        </div>
+        <p class="form-error" aria-live="polite"></p>
+        <button class="btn btn-primary btn-block" type="submit">Napravi račun</button>
+        <p class="form-switch">Već imaš račun? <button type="button" data-auth-tab="login">Prijavi se</button></p>
+      </form>
+    </div>
+  </div>
 
-        <form class="auth-form" id="registerForm" novalidate hidden>
-          <label class="field">
-            <span>Ime</span>
-            <input
-              name="name"
-              type="text"
-              autocomplete="name"
-              placeholder="Kako da te zovemo"
-            />
-          </label>
-          <label class="field">
-            <span>Email</span>
-            <input
-              name="email"
-              type="email"
-              autocomplete="email"
-              placeholder="ime@primjer.com"
-            />
-          </label>
-          <div class="field-row">
-            <label class="field">
-              <span>Lozinka</span>
-              <input
-                name="password"
-                type="password"
-                autocomplete="new-password"
-                placeholder="Min. 6 znakova"
-              />
-            </label>
-            <label class="field">
-              <span>Ponovi</span>
-              <input
-                name="confirm"
-                type="password"
-                autocomplete="new-password"
-                placeholder="Ista lozinka"
-              />
-            </label>
+  <!-- ===== Upload ===== -->
+  <div class="modal" id="uploadModal" aria-hidden="true">
+    <div class="modal-backdrop" data-upload-close></div>
+
+    <div class="modal-card upload-card" role="dialog" aria-modal="true" aria-labelledby="uploadTitle">
+      <button class="icon-btn modal-close" type="button" data-upload-close aria-label="Zatvori">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+
+      <p class="modal-brand">xsevy</p>
+      <h2 class="modal-title" id="uploadTitle">Objavi sliku</h2>
+
+      <form class="auth-form" id="uploadForm" novalidate>
+        <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Izaberi sliku">
+          <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp,image/gif,.jfif" hidden />
+          <div class="dropzone-empty">
+            <span class="dropzone-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M7.5 9.5 12 5l4.5 4.5" /><path d="M5 15v2.5A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5V15" /></svg>
+            </span>
+            <strong>Prevuci sliku ovdje</strong>
+            <span>ili klikni da izabereš &middot; JPG, PNG, WEBP do 10 MB</span>
           </div>
-          <p class="form-error" aria-live="polite"></p>
-          <button class="btn btn-primary btn-block" type="submit">
-            Napravi račun
-          </button>
-          <p class="form-switch">
-            Već imaš račun?
-            <button type="button" data-auth-tab="login">Prijavi se</button>
-          </p>
-        </form>
+          <img class="dropzone-preview" id="uploadPreview" alt="" hidden />
+          <button class="dropzone-clear" id="clearFile" type="button" hidden>Promijeni</button>
+        </div>
+
+        <label class="field">
+          <span>Naslov</span>
+          <input name="title" type="text" maxlength="80" placeholder="Kratko i jasno" autocomplete="off" />
+        </label>
+
+        <div class="field">
+          <span>Kategorija</span>
+          <div class="cat-picker" id="catPicker"></div>
+        </div>
+
+        <p class="form-error" aria-live="polite"></p>
+        <button class="btn btn-primary btn-block" id="uploadSubmit" type="submit"><span>Objavi</span></button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== Footer ===== -->
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <a class="footer-logo" href="#" aria-label="xsevy početna">xsevy<sup>®</sup></a>
+        <p class="footer-tagline">Slike koje vrijedi sačuvati.</p>
       </div>
+
+      <div class="footer-support">
+        <span class="footer-label">Podrška</span>
+        <a class="footer-mail" href="mailto:support@xsevy.com">support@xsevy.com</a>
+      </div>
+
+      <button class="back-top" id="backToTop" type="button">
+        <span>Nazad na vrh</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+      </button>
     </div>
 
-    <!-- ===== Footer ===== -->
-    <footer class="footer">
-      <div class="footer-inner">
-        <div class="footer-brand">
-          <a class="footer-logo" href="#" aria-label="xsevy početna"
-            >xsevy<sup>®</sup></a
-          >
-          <p class="footer-tagline">Slike koje vrijedi sačuvati.</p>
-        </div>
+    <div class="footer-bottom">
+      <span>&copy; <span id="year">2026</span> xsevy&reg;. Sva prava zadržana.</span>
+    </div>
+  </footer>
 
-        <div class="footer-support">
-          <span class="footer-label">Podrška</span>
-          <a class="footer-mail" href="mailto:support@xsevy.com"
-            >support@xsevy.com</a
-          >
-        </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-        <button class="back-top" id="backToTop" type="button">
-          <span>Nazad na vrh</span>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 19V5M6 11l6-6 6 6" />
-          </svg>
-        </button>
-      </div>
-
-      <div class="footer-bottom">
-        <span
-          >&copy; <span id="year">2026</span> xsevy&reg;. Sva prava
-          zadržana.</span
-        >
-      </div>
-    </footer>
-
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
-
-    <script src="js/data.js"></script>
-    <script src="js/app.js"></script>
-  </body>
+  <!-- Supabase biblioteka (mora biti prije config.js i app.js) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/config.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/app.js"></script>
+</body>
 </html>

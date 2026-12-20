@@ -24,106 +24,39 @@
 const EXT = "jfif";
 
 // "Home" nije kategorija: to je početni prikaz sa svim slikama.
-const COLLECTIONS = ["Fashion", "Cars", "Gaming", "Travel & Nature", "Food"];
+const COLLECTIONS = [
+  "Fashion",
+  "Cars",
+  "Gaming",
+  "Travel & Nature",
+  "Food"
+];
 
 // folder = ime foldera u images/, title = naslov koji se vidi na kartici
 const GROUPS = [
-  {
-    collection: "Fashion",
-    folder: "fashion",
-    from: 1,
-    to: 10,
-    title: "Streetwear",
-  },
-  {
-    collection: "Fashion",
-    folder: "fashion",
-    from: 11,
-    to: 20,
-    title: "Old money",
-  },
-  {
-    collection: "Fashion",
-    folder: "fashion",
-    from: 21,
-    to: 30,
-    title: "Casual",
-  },
+  { collection: "Fashion", folder: "fashion", from: 1,  to: 10, title: "Streetwear" },
+  { collection: "Fashion", folder: "fashion", from: 11, to: 20, title: "Old money" },
+  { collection: "Fashion", folder: "fashion", from: 21, to: 30, title: "Casual" },
 
-  { collection: "Cars", folder: "cars", from: 1, to: 10, title: "JDM" },
-  {
-    collection: "Cars",
-    folder: "cars",
-    from: 11,
-    to: 20,
-    title: "Sportski auto",
-  },
+  { collection: "Cars", folder: "cars", from: 1,  to: 10, title: "JDM" },
+  { collection: "Cars", folder: "cars", from: 11, to: 20, title: "Sportski auto" },
   { collection: "Cars", folder: "cars", from: 21, to: 30, title: "SUV" },
 
-  {
-    collection: "Gaming",
-    folder: "gaming",
-    from: 1,
-    to: 15,
-    title: "PlayStation 5",
-  },
-  {
-    collection: "Gaming",
-    folder: "gaming",
-    from: 16,
-    to: 30,
-    title: "PC setup",
-  },
+  { collection: "Gaming", folder: "gaming", from: 1,  to: 15, title: "PlayStation 5" },
+  { collection: "Gaming", folder: "gaming", from: 16, to: 30, title: "PC setup" },
 
-  {
-    collection: "Travel & Nature",
-    folder: "travel",
-    from: 1,
-    to: 8,
-    title: "Planine",
-  },
-  {
-    collection: "Travel & Nature",
-    folder: "travel",
-    from: 9,
-    to: 16,
-    title: "Plaža",
-  },
-  {
-    collection: "Travel & Nature",
-    folder: "travel",
-    from: 17,
-    to: 23,
-    title: "Šuma",
-  },
-  {
-    collection: "Travel & Nature",
-    folder: "travel",
-    from: 24,
-    to: 30,
-    title: "Zalazak sunca",
-  },
+  { collection: "Travel & Nature", folder: "travel", from: 1,  to: 8,  title: "Planine" },
+  { collection: "Travel & Nature", folder: "travel", from: 9,  to: 16, title: "Plaža" },
+  { collection: "Travel & Nature", folder: "travel", from: 17, to: 23, title: "Šuma" },
+  { collection: "Travel & Nature", folder: "travel", from: 24, to: 30, title: "Zalazak sunca" },
 
-  { collection: "Food", folder: "food", from: 1, to: 30, title: "Food" },
+  { collection: "Food", folder: "food", from: 1, to: 30, title: "Food" }
 ];
 
 const USERS = [
-  "lina.m",
-  "arvid",
-  "noor.studio",
-  "mila_k",
-  "teodor",
-  "june.raw",
-  "sasha.v",
-  "emir.h",
-  "ana.lux",
-  "kaito",
-  "rhea",
-  "dorian.p",
-  "lea.frames",
-  "oskar",
-  "ines.b",
-  "yara",
+  "lina.m", "arvid", "noor.studio", "mila_k", "teodor", "june.raw",
+  "sasha.v", "emir.h", "ana.lux", "kaito", "rhea", "dorian.p",
+  "lea.frames", "oskar", "ines.b", "yara"
 ];
 
 // Visine za prazna polja dok slika ne stigne (prava veličina se uzme iz slike)
@@ -140,15 +73,14 @@ const PINS = (function () {
 
   const perCollection = {};
   GROUPS.forEach((g) => {
-    const list = (perCollection[g.collection] =
-      perCollection[g.collection] || []);
+    const list = (perCollection[g.collection] = perCollection[g.collection] || []);
     for (let n = g.from; n <= g.to; n++) {
       const num = String(n).padStart(2, "0");
       list.push({
         src: `images/${g.folder}/${num}.${EXT}`,
         title: g.title,
         collection: g.collection,
-        n: n,
+        n: n
       });
     }
   });
@@ -176,7 +108,7 @@ const PINS = (function () {
         width: 600,
         height: HEIGHTS[seed % HEIGHTS.length],
         likes: 20 + (hash(id + 7) % 580),
-        date: date.toISOString().slice(0, 10),
+        date: date.toISOString().slice(0, 10)
       });
       id++;
     });

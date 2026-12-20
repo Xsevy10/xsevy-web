@@ -1,22 +1,39 @@
 /* =========================================================
    xsevy — app.js
-   Sve radi u memoriji: lajkovi i računi nestaju kad se
-   stranica osvježi (storage dolazi kasnije).
+   ---------------------------------------------------------
+   Kad je js/config.js popunjen, stranica koristi Supabase za:
+     - prijavu i registraciju (Supabase Auth)
+     - objave slika (tabela "pins" + Storage bucket "pins")
+     - lajkove (tabela "likes")
+   Kad config.js nije popunjen, sve radi lokalno kao prije.
    ========================================================= */
 
 (function () {
   "use strict";
 
+  /* ---------- Supabase ---------- */
+  const db =
+    typeof SUPABASE_URL !== "undefined" && SUPABASE_URL && SUPABASE_KEY && window.supabase
+      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY)
+      : null;
+  const BUCKET = "pins";
+  const MAX_UPLOAD_MB = 10;
+
   /* ---------- Stanje ---------- */
   const state = {
     query: "",
     collection: "Home",
-    visible: [], // slike koje trenutno prolaze filter
-    liked: new Set(), // id-evi slika koje je korisnik lajkao
-    openIndex: -1, // koja je slika otvorena u pregledu
+    remote: [],           // objave iz baze
+    local: [],            // slike iz images/ foldera (data.js)
+    all: [],              // remote + local
+    visible: [],          // ono što prolazi filter
+    byKey: new Map(),
+    liked: new Set(),     // pin_key-evi koje je trenutni korisnik lajkao
+    counts: new Map(),    // pin_key -> broj lajkova iz baze
+    openIndex: -1,
     columns: 0,
-    users: [], // registrovani računi (samo u memoriji)
-    currentUser: null,
+    users: [],            // samo za rad bez Supabasea
+    currentUser: null     // { id, email, name }
   };
 
   /* ---------- Elementi ---------- */
@@ -42,6 +59,7 @@
   const likeText = $("#likeText");
   const likeCount = $("#likeCount");
   const downloadBtn = $("#downloadBtn");
+  const deleteBtn = $("#deleteBtn");
   const viewerPrev = $("#viewerPrev");
   const viewerNext = $("#viewerNext");
 
@@ -50,6 +68,16 @@
   const registerForm = $("#registerForm");
   const segmented = authModal.querySelector(".segmented");
   const authTitle = $("#authTitle");
+
+  const uploadBtn = $("#uploadBtn");
+  const uploadModal = $("#uploadModal");
+  const uploadForm = $("#uploadForm");
+  const dropzone = $("#dropzone");
+  const fileInput = $("#fileInput");
+  const uploadPreview = $("#uploadPreview");
+  const clearFileBtn = $("#clearFile");
+  const catPicker = $("#catPicker");
+  const uploadSubmit = $("#uploadSubmit");
 
   /* ---------- Ikone ---------- */
   const ICON_HEART =
@@ -63,40 +91,17 @@
 
   function formatDate(iso) {
     if (!iso) return "—";
-    const months = [
-      "jan",
-      "feb",
-      "mar",
-      "apr",
-      "maj",
-      "jun",
-      "jul",
-      "aug",
-      "sep",
-      "okt",
-      "nov",
-      "dec",
-    ];
-    const [y, m, d] = iso.split("-").map(Number);
+    const months = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+    const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
     return `${d}. ${months[m - 1]} ${y}.`;
   }
 
   function escapeHtml(str) {
-    return String(str).replace(
-      /[&<>"']/g,
-      (c) =>
-        ({
-          "&": "&amp;",
-          "<": "&lt;",
-          ">": "&gt;",
-          '"': "&quot;",
-          "'": "&#39;",
-        }[c])
-    );
+    return String(str).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
 
   function likesOf(pin) {
-    return pin.likes + (state.liked.has(pin.id) ? 1 : 0);
+    return pin.likes + (state.counts.get(pin.key) || 0);
   }
 
   let toastTimer;
@@ -104,7 +109,88 @@
     toastEl.textContent = message;
     toastEl.classList.add("is-visible");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove("is-visible"), 2400);
+    toastTimer = setTimeout(() => toastEl.classList.remove("is-visible"), 2600);
+  }
+
+  function lockScroll(on) {
+    const anyOpen = on || isAnyOverlayOpen();
+    document.body.classList.toggle("is-locked", anyOpen);
+  }
+
+  /* ---------- Podaci ---------- */
+  function buildLocalPins() {
+    state.local = (typeof PINS !== "undefined" ? PINS : []).map((p) => ({
+      key: `local-${p.id}`,
+      src: p.src,
+      title: p.title,
+      user: p.user,
+      collection: p.collection,
+      width: p.width,
+      height: p.height,
+      likes: p.likes || 0,
+      date: p.date,
+      local: true
+    }));
+  }
+
+  function rebuildAll() {
+    state.all = state.remote.concat(state.local);
+    state.byKey = new Map(state.all.map((p) => [p.key, p]));
+  }
+
+  function rowToPin(row) {
+    const { data } = db.storage.from(BUCKET).getPublicUrl(row.image_path);
+    return {
+      key: `db-${row.id}`,
+      id: row.id,
+      src: data.publicUrl,
+      imagePath: row.image_path,
+      title: row.title,
+      user: (row.profiles && row.profiles.username) || "korisnik",
+      ownerId: row.user_id,
+      collection: row.collection,
+      width: row.width || 3,
+      height: row.height || 4,
+      likes: 0,
+      date: row.created_at
+    };
+  }
+
+  async function loadRemotePins() {
+    if (!db) return;
+    const { data, error } = await db
+      .from("pins")
+      .select("id, title, collection, image_path, width, height, created_at, user_id, profiles(username)")
+      .order("created_at", { ascending: false })
+      .limit(500);
+    if (error) {
+      console.error("Greška pri učitavanju objava:", error);
+      toast("Objave se nisu mogle učitati");
+      return;
+    }
+    state.remote = data.map(rowToPin);
+  }
+
+  async function loadLikeCounts() {
+    if (!db) return;
+    const { data, error } = await db.from("like_counts").select("pin_key, likes");
+    if (error) return console.error("Greška pri učitavanju lajkova:", error);
+    state.counts = new Map(data.map((r) => [r.pin_key, r.likes]));
+  }
+
+  async function loadMyLikes() {
+    state.liked = new Set();
+    if (!db || !state.currentUser) return;
+    const { data, error } = await db.from("likes").select("pin_key").eq("user_id", state.currentUser.id);
+    if (error) return console.error(error);
+    state.liked = new Set(data.map((r) => r.pin_key));
+  }
+
+  async function refreshFromServer() {
+    await Promise.all([loadRemotePins(), loadLikeCounts(), loadMyLikes()]);
+    rebuildAll();
+    cardCache.clear();
+    applyFilters(false);
   }
 
   /* ---------- Tema ---------- */
@@ -120,18 +206,11 @@
     syncThemeToggle();
   });
 
-  /* ---------- Kolekcije (chips) ---------- */
+  /* ---------- Kategorije (chips) ---------- */
   function renderChips() {
     const all = ["Home"].concat(COLLECTIONS);
     chips.innerHTML = all
-      .map(
-        (name) =>
-          `<button class="chip" type="button" data-collection="${escapeHtml(
-            name
-          )}" aria-pressed="${name === state.collection}">${escapeHtml(
-            name
-          )}</button>`
-      )
+      .map((name) => `<button class="chip" type="button" data-collection="${escapeHtml(name)}" aria-pressed="${name === state.collection}">${escapeHtml(name)}</button>`)
       .join("");
   }
 
@@ -139,10 +218,8 @@
     const chip = e.target.closest(".chip");
     if (!chip) return;
     state.collection = chip.dataset.collection;
-    chips
-      .querySelectorAll(".chip")
-      .forEach((c) => c.setAttribute("aria-pressed", String(c === chip)));
-    applyFilters();
+    chips.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c === chip)));
+    applyFilters(true);
   });
 
   /* ---------- Kartice ---------- */
@@ -152,84 +229,70 @@
     const card = document.createElement("article");
     card.className = "pin";
     card.tabIndex = 0;
-    card.dataset.id = pin.id;
+    card.dataset.key = pin.key;
     card.setAttribute("aria-label", pin.title || "Slika");
 
     const w = pin.width || 3;
     const h = pin.height || 4;
-    const liked = state.liked.has(pin.id);
+    const liked = state.liked.has(pin.key);
 
     card.innerHTML = `
-        <div class="pin-media" style="aspect-ratio:${w} / ${h}">
-          <div class="slot">${ICON_IMAGE}<span>${w} × ${h}</span></div>
-          ${
-            pin.src
-              ? `<img src="${escapeHtml(pin.src)}" alt="${escapeHtml(
-                  pin.title || ""
-                )}" loading="lazy" decoding="async" />`
-              : ""
-          }
-          <button class="pin-quick${
-            liked ? " is-liked" : ""
-          }" type="button" aria-label="Sviđa mi se" aria-pressed="${liked}">${ICON_HEART}</button>
-        </div>
-        <div class="pin-meta">
-          <span class="pin-title">${escapeHtml(
-            pin.title || "Bez naslova"
-          )}</span>
-          <span class="pin-likes${
-            liked ? " is-liked" : ""
-          }">${ICON_HEART}<b>${formatNumber(likesOf(pin))}</b></span>
-        </div>
-        <div class="pin-user"><span class="avatar">${escapeHtml(
-          pin.user.charAt(0)
-        )}</span>${escapeHtml(pin.user)}</div>
-      `;
+      <div class="pin-media" style="aspect-ratio:${w} / ${h}">
+        <div class="slot">${ICON_IMAGE}<span>${pin.local ? `${w} × ${h}` : "Učitavanje"}</span></div>
+        ${pin.src ? `<img src="${escapeHtml(pin.src)}" alt="${escapeHtml(pin.title || "")}" loading="lazy" decoding="async" />` : ""}
+        <button class="pin-quick${liked ? " is-liked" : ""}" type="button" aria-label="Sviđa mi se" aria-pressed="${liked}">${ICON_HEART}</button>
+      </div>
+      <div class="pin-meta">
+        <span class="pin-title">${escapeHtml(pin.title || "Bez naslova")}</span>
+        <span class="pin-likes${liked ? " is-liked" : ""}">${ICON_HEART}<b>${formatNumber(likesOf(pin))}</b></span>
+      </div>
+      <div class="pin-user"><span class="avatar">${escapeHtml(pin.user.charAt(0))}</span>${escapeHtml(pin.user)}</div>
+    `;
 
     const img = card.querySelector("img");
     if (img) {
       const done = () => {
         img.classList.add("is-loaded");
         // Kad se slika učita, uzmi njene prave dimenzije
-        if (
-          pin.width !== img.naturalWidth ||
-          pin.height !== img.naturalHeight
-        ) {
+        if (pin.width !== img.naturalWidth || pin.height !== img.naturalHeight) {
           pin.width = img.naturalWidth;
           pin.height = img.naturalHeight;
-          card.querySelector(
-            ".pin-media"
-          ).style.aspectRatio = `${pin.width} / ${pin.height}`;
+          card.querySelector(".pin-media").style.aspectRatio = `${pin.width} / ${pin.height}`;
           scheduleLayout(true);
         }
       };
       if (img.complete && img.naturalWidth) done();
       else img.addEventListener("load", done, { once: true });
-      // Ako slika ne postoji s jednom ekstenzijom, probaj sljedeću
-      const EXTENSIONS = ["jfif", "jpg", "jpeg", "png", "webp"];
-      const base = pin.src.replace(/\.[a-z0-9]+$/i, "");
-      const tried = [pin.src.split(".").pop().toLowerCase()];
-      img.addEventListener("error", () => {
-        const next = EXTENSIONS.find((ext) => !tried.includes(ext));
-        if (!next) return img.remove();
-        tried.push(next);
-        pin.src = `${base}.${next}`;
-        img.src = pin.src;
-      });
+
+      if (pin.local) {
+        // Ako lokalna slika ne postoji s jednom ekstenzijom, probaj sljedeću
+        const EXTENSIONS = ["jfif", "jpg", "jpeg", "png", "webp"];
+        const base = pin.src.replace(/\.[a-z0-9]+$/i, "");
+        const tried = [pin.src.split(".").pop().toLowerCase()];
+        img.addEventListener("error", () => {
+          const next = EXTENSIONS.find((ext) => !tried.includes(ext));
+          if (!next) return img.remove();
+          tried.push(next);
+          pin.src = `${base}.${next}`;
+          img.src = pin.src;
+        });
+      } else {
+        img.addEventListener("error", () => img.remove(), { once: true });
+      }
     }
 
     return card;
   }
 
   function getCard(pin) {
-    if (!cardCache.has(pin.id)) cardCache.set(pin.id, createCard(pin));
-    return cardCache.get(pin.id);
+    if (!cardCache.has(pin.key)) cardCache.set(pin.key, createCard(pin));
+    return cardCache.get(pin.key);
   }
 
   function refreshCardLikes(pin) {
-    const card = cardCache.get(pin.id);
+    const card = cardCache.get(pin.key);
     if (!card) return;
-    const liked = state.liked.has(pin.id);
+    const liked = state.liked.has(pin.key);
     const quick = card.querySelector(".pin-quick");
     const count = card.querySelector(".pin-likes");
     quick.classList.toggle("is-liked", liked);
@@ -265,16 +328,11 @@
     // Svaka slika ide u trenutno najkraću kolonu
     state.visible.forEach((pin, i) => {
       const card = getCard(pin);
-      card.style.setProperty(
-        "--delay",
-        animate ? Math.min(i, 18) * 35 + "ms" : "0ms"
-      );
-      if (!animate) card.style.animation = "none";
-      else card.style.animation = "";
+      card.style.setProperty("--delay", animate ? Math.min(i, 18) * 35 + "ms" : "0ms");
+      card.style.animation = animate ? "" : "none";
 
       let shortest = 0;
-      for (let c = 1; c < count; c++)
-        if (heights[c] < heights[shortest] - 0.01) shortest = c;
+      for (let c = 1; c < count; c++) if (heights[c] < heights[shortest] - 0.01) shortest = c;
       cols[shortest].appendChild(card);
       heights[shortest] += (pin.height || 4) / (pin.width || 3) + 0.22; // 0.22 ≈ visina teksta ispod
     });
@@ -294,18 +352,15 @@
   });
 
   /* ---------- Pretraga i filter ---------- */
-  function applyFilters() {
+  function applyFilters(animate) {
     const q = state.query.trim().toLowerCase();
-    state.visible = PINS.filter((pin) => {
-      const inCollection =
-        state.collection === "Home" || pin.collection === state.collection;
+    state.visible = state.all.filter((pin) => {
+      const inCollection = state.collection === "Home" || pin.collection === state.collection;
       if (!inCollection) return false;
       if (!q) return true;
-      return [pin.title, pin.user, pin.collection].some(
-        (v) => v && v.toLowerCase().includes(q)
-      );
+      return [pin.title, pin.user, pin.collection].some((v) => v && v.toLowerCase().includes(q));
     });
-    layout(true);
+    layout(animate !== false);
   }
 
   let searchTimer;
@@ -313,13 +368,13 @@
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
       state.query = searchInput.value;
-      applyFilters();
+      applyFilters(true);
     }, 160);
   });
 
   // "/" fokusira pretragu
   document.addEventListener("keydown", (e) => {
-    const typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName);
+    const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
     if (e.key === "/" && !typing && !isAnyOverlayOpen()) {
       e.preventDefault();
       searchInput.focus();
@@ -327,19 +382,41 @@
   });
 
   /* ---------- Lajkovi ---------- */
-  function toggleLike(pin) {
-    if (state.liked.has(pin.id)) state.liked.delete(pin.id);
-    else state.liked.add(pin.id);
-    refreshCardLikes(pin);
-    if (state.openIndex > -1 && state.visible[state.openIndex] === pin)
-      renderViewerLikes(pin, true);
+  async function toggleLike(pin) {
+    if (db && !state.currentUser) {
+      toast("Prijavi se da lajkuješ");
+      openAuth("login");
+      return;
+    }
+
+    const wasLiked = state.liked.has(pin.key);
+    const apply = (liked) => {
+      if (liked) state.liked.add(pin.key);
+      else state.liked.delete(pin.key);
+      state.counts.set(pin.key, Math.max(0, (state.counts.get(pin.key) || 0) + (liked ? 1 : -1)));
+      refreshCardLikes(pin);
+      if (state.openIndex > -1 && state.visible[state.openIndex] === pin) renderViewerLikes(pin, true);
+    };
+
+    apply(!wasLiked); // odmah prikaži, pa pošalji na server
+    if (!db) return;
+
+    const req = wasLiked
+      ? db.from("likes").delete().eq("pin_key", pin.key).eq("user_id", state.currentUser.id)
+      : db.from("likes").insert({ pin_key: pin.key });
+    const { error } = await req;
+    if (error) {
+      console.error(error);
+      apply(wasLiked); // vrati nazad
+      toast("Lajk nije sačuvan, pokušaj ponovo");
+    }
   }
 
   /* ---------- Klik na karticu ---------- */
   grid.addEventListener("click", (e) => {
     const card = e.target.closest(".pin");
     if (!card) return;
-    const pin = PINS.find((p) => p.id === Number(card.dataset.id));
+    const pin = state.byKey.get(card.dataset.key);
     if (!pin) return;
 
     if (e.target.closest(".pin-quick")) {
@@ -354,15 +431,14 @@
     const card = e.target.closest(".pin");
     if (!card || e.target !== card) return;
     e.preventDefault();
-    const pin = PINS.find((p) => p.id === Number(card.dataset.id));
-    openViewer(state.visible.indexOf(pin));
+    openViewer(state.visible.indexOf(state.byKey.get(card.dataset.key)));
   });
 
   /* ---------- Pregled slike ---------- */
   let lastFocus = null;
 
   function renderViewerLikes(pin, bump) {
-    const liked = state.liked.has(pin.id);
+    const liked = state.liked.has(pin.key);
     likeBtn.setAttribute("aria-pressed", String(liked));
     likeText.textContent = liked ? "Sviđa ti se" : "Sviđa mi se";
     likeCount.textContent = formatNumber(likesOf(pin));
@@ -381,13 +457,14 @@
     viewerUser.textContent = pin.user;
     viewerAvatar.textContent = pin.user.charAt(0);
     viewerCollection.textContent = pin.collection;
-    viewerSize.textContent =
-      pin.width && pin.height ? `${pin.width} × ${pin.height}` : "—";
+    viewerSize.textContent = pin.width && pin.height ? `${pin.width} × ${pin.height}` : "—";
     viewerDate.textContent = formatDate(pin.date);
 
     // Slika ili prazno mjesto
     viewerMedia.querySelector(".slot")?.remove();
-    if (pin.src) {
+    const card = cardCache.get(pin.key);
+    const hasImage = pin.src && card && card.querySelector("img");
+    if (hasImage) {
       viewerMedia.classList.remove("is-empty");
       viewerImg.src = pin.src;
       viewerImg.alt = pin.title || "";
@@ -400,8 +477,12 @@
       viewerMedia.appendChild(slot);
     }
 
-    downloadBtn.disabled = !pin.src;
+    downloadBtn.disabled = !hasImage;
     renderViewerLikes(pin, false);
+
+    const mine = !!(state.currentUser && pin.ownerId && pin.ownerId === state.currentUser.id);
+    deleteBtn.hidden = !mine;
+    resetDeleteBtn();
 
     viewerPrev.disabled = state.openIndex <= 0;
     viewerNext.disabled = state.openIndex >= state.visible.length - 1;
@@ -414,15 +495,15 @@
     renderViewer();
     viewer.classList.add("is-open");
     viewer.setAttribute("aria-hidden", "false");
-    document.body.classList.add("is-locked");
+    lockScroll(true);
     likeBtn.focus({ preventScroll: true });
   }
 
   function closeViewer() {
     viewer.classList.remove("is-open");
     viewer.setAttribute("aria-hidden", "true");
-    document.body.classList.remove("is-locked");
     state.openIndex = -1;
+    lockScroll(false);
     if (lastFocus) lastFocus.focus({ preventScroll: true });
   }
 
@@ -447,7 +528,48 @@
   // Dvoklik na sliku = lajk
   viewerMedia.addEventListener("dblclick", () => {
     const pin = state.visible[state.openIndex];
-    if (pin && !state.liked.has(pin.id)) toggleLike(pin);
+    if (pin && !state.liked.has(pin.key)) toggleLike(pin);
+  });
+
+  /* ---------- Brisanje vlastite objave ---------- */
+  let deleteArmed = false;
+  let deleteTimer;
+
+  function resetDeleteBtn() {
+    deleteArmed = false;
+    clearTimeout(deleteTimer);
+    deleteBtn.classList.remove("is-armed", "is-busy");
+    deleteBtn.querySelector("span").textContent = "Obriši objavu";
+  }
+
+  deleteBtn.addEventListener("click", async () => {
+    const pin = state.visible[state.openIndex];
+    if (!pin || !db) return;
+
+    // Prvi klik traži potvrdu, drugi briše
+    if (!deleteArmed) {
+      deleteArmed = true;
+      deleteBtn.classList.add("is-armed");
+      deleteBtn.querySelector("span").textContent = "Klikni ponovo za brisanje";
+      deleteTimer = setTimeout(resetDeleteBtn, 4000);
+      return;
+    }
+
+    deleteBtn.classList.add("is-busy");
+    const { error } = await db.from("pins").delete().eq("id", pin.id);
+    if (error) {
+      console.error(error);
+      resetDeleteBtn();
+      return toast("Brisanje nije uspjelo");
+    }
+    await db.storage.from(BUCKET).remove([pin.imagePath]);
+
+    state.remote = state.remote.filter((p) => p !== pin);
+    cardCache.delete(pin.key);
+    rebuildAll();
+    closeViewer();
+    applyFilters(false);
+    toast("Objava je obrisana");
   });
 
   /* ---------- Preuzimanje ---------- */
@@ -456,9 +578,7 @@
     if (!pin || !pin.src) return;
 
     const ext = (pin.src.split("?")[0].match(/\.(\w{3,4})$/) || [, "jpg"])[1];
-    const name = `xsevy-${(pin.title || "slika")
-      .toLowerCase()
-      .replace(/[^a-z0-9čćžšđ]+/gi, "-")}.${ext}`;
+    const name = `xsevy-${(pin.title || "slika").toLowerCase().replace(/[^a-z0-9čćžšđ]+/gi, "-")}.${ext}`;
 
     downloadBtn.classList.add("is-busy");
     try {
@@ -488,45 +608,37 @@
   });
 
   /* ---------- Prijava / registracija ---------- */
-  const AUTH_TITLES = {
-    login: "Dobro došao nazad",
-    register: "Napravi svoj račun",
-  };
+  const AUTH_TITLES = { login: "Dobro došao nazad", register: "Napravi svoj račun" };
 
   function setAuthTab(tab) {
     segmented.dataset.active = tab;
-    segmented
-      .querySelectorAll("[data-auth-tab]")
-      .forEach((b) =>
-        b.setAttribute("aria-selected", String(b.dataset.authTab === tab))
-      );
+    segmented.querySelectorAll("[data-auth-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.authTab === tab)));
     loginForm.hidden = tab !== "login";
     registerForm.hidden = tab !== "register";
     authTitle.textContent = AUTH_TITLES[tab];
     clearErrors(loginForm);
     clearErrors(registerForm);
     const form = tab === "login" ? loginForm : registerForm;
-    setTimeout(
-      () => form.querySelector("input").focus({ preventScroll: true }),
-      60
-    );
+    setTimeout(() => form.querySelector("input").focus({ preventScroll: true }), 60);
   }
 
   function openAuth(tab) {
-    lastFocus = document.activeElement;
+    if (!viewer.classList.contains("is-open")) lastFocus = document.activeElement;
     setAuthTab(tab);
     authModal.classList.add("is-open");
     authModal.setAttribute("aria-hidden", "false");
-    document.body.classList.add("is-locked");
+    lockScroll(true);
   }
 
   function closeAuth() {
     authModal.classList.remove("is-open");
     authModal.setAttribute("aria-hidden", "true");
-    document.body.classList.remove("is-locked");
     loginForm.reset();
     registerForm.reset();
-    if (lastFocus) lastFocus.focus({ preventScroll: true });
+    setBusy(loginForm, false);
+    setBusy(registerForm, false);
+    lockScroll(false);
+    if (lastFocus && !viewer.classList.contains("is-open")) lastFocus.focus({ preventScroll: true });
   }
 
   document.addEventListener("click", (e) => {
@@ -538,13 +650,14 @@
 
     if (e.target.closest("[data-auth-close]")) closeAuth();
     if (e.target.closest("[data-logout]")) logout();
+    if (e.target.closest("[data-upload-close]")) closeUpload();
   });
 
   function clearErrors(form) {
-    form.querySelector(".form-error").textContent = "";
-    form
-      .querySelectorAll(".is-invalid")
-      .forEach((el) => el.classList.remove("is-invalid"));
+    const err = form.querySelector(".form-error");
+    err.textContent = "";
+    err.classList.remove("is-info");
+    form.querySelectorAll(".is-invalid").forEach((el) => el.classList.remove("is-invalid"));
   }
 
   function fail(form, field, message) {
@@ -557,9 +670,26 @@
     return false;
   }
 
+  function setBusy(form, busy) {
+    const btn = form.querySelector('button[type="submit"]');
+    if (btn) btn.classList.toggle("is-busy", busy);
+  }
+
+  // Prevodi najčešće Supabase greške
+  function authMessage(error) {
+    const msg = (error && error.message) || "";
+    if (/invalid login credentials/i.test(msg)) return "Pogrešan email ili lozinka.";
+    if (/email not confirmed/i.test(msg)) return "Prvo potvrdi email (provjeri inbox).";
+    if (/already registered|already exists/i.test(msg)) return "Račun s ovim emailom već postoji.";
+    if (/password should be at least/i.test(msg)) return "Lozinka je prekratka.";
+    if (/rate limit|too many/i.test(msg)) return "Previše pokušaja. Sačekaj malo pa probaj ponovo.";
+    if (/failed to fetch|network/i.test(msg)) return "Nema veze sa serverom. Provjeri internet.";
+    return msg || "Nešto nije u redu. Pokušaj ponovo.";
+  }
+
   const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
 
-  registerForm.addEventListener("submit", (e) => {
+  registerForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     clearErrors(registerForm);
     const f = registerForm.elements;
@@ -568,84 +698,321 @@
     const password = f.password.value;
     const confirm = f.confirm.value;
 
-    if (name.length < 2)
-      return fail(registerForm, "name", "Upiši ime (bar 2 slova).");
-    if (!isEmail(email))
-      return fail(registerForm, "email", "Email adresa nije ispravna.");
-    if (state.users.some((u) => u.email === email))
-      return fail(registerForm, "email", "Račun s ovim emailom već postoji.");
-    if (password.length < 6)
-      return fail(
-        registerForm,
-        "password",
-        "Lozinka mora imati bar 6 znakova."
-      );
-    if (password !== confirm)
-      return fail(registerForm, "confirm", "Lozinke se ne podudaraju.");
+    if (name.length < 2) return fail(registerForm, "name", "Upiši ime (bar 2 slova).");
+    if (!isEmail(email)) return fail(registerForm, "email", "Email adresa nije ispravna.");
+    if (password.length < 6) return fail(registerForm, "password", "Lozinka mora imati bar 6 znakova.");
+    if (password !== confirm) return fail(registerForm, "confirm", "Lozinke se ne podudaraju.");
 
-    const user = { name, email, password };
-    state.users.push(user);
-    signIn(user);
+    // Bez Supabasea: samo u memoriji
+    if (!db) {
+      if (state.users.some((u) => u.email === email)) return fail(registerForm, "email", "Račun s ovim emailom već postoji.");
+      const user = { id: "local-" + Date.now(), name, email, password };
+      state.users.push(user);
+      setUser({ id: user.id, name, email });
+      closeAuth();
+      return toast(`Dobro došao, ${name}`);
+    }
+
+    setBusy(registerForm, true);
+    const { data, error } = await db.auth.signUp({
+      email,
+      password,
+      options: {
+        data: { username: name },
+        emailRedirectTo: window.location.origin + window.location.pathname
+      }
+    });
+    setBusy(registerForm, false);
+
+    if (error) return fail(registerForm, null, authMessage(error));
+
+    if (!data.session) {
+      // Supabase traži potvrdu emaila
+      const err = registerForm.querySelector(".form-error");
+      err.classList.add("is-info");
+      err.textContent = "Poslali smo ti email. Klikni link u njemu pa se prijavi.";
+      return;
+    }
+
+    closeAuth();
     toast(`Dobro došao, ${name}`);
   });
 
-  loginForm.addEventListener("submit", (e) => {
+  loginForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     clearErrors(loginForm);
     const f = loginForm.elements;
     const email = f.email.value.trim().toLowerCase();
     const password = f.password.value;
 
-    if (!isEmail(email))
-      return fail(loginForm, "email", "Email adresa nije ispravna.");
+    if (!isEmail(email)) return fail(loginForm, "email", "Email adresa nije ispravna.");
     if (!password) return fail(loginForm, "password", "Upiši lozinku.");
 
-    const user = state.users.find(
-      (u) => u.email === email && u.password === password
-    );
-    if (!user) return fail(loginForm, null, "Pogrešan email ili lozinka.");
+    if (!db) {
+      const user = state.users.find((u) => u.email === email && u.password === password);
+      if (!user) return fail(loginForm, null, "Pogrešan email ili lozinka.");
+      setUser({ id: user.id, name: user.name, email });
+      closeAuth();
+      return toast(`Zdravo opet, ${user.name}`);
+    }
 
-    signIn(user);
-    toast(`Zdravo opet, ${user.name}`);
+    setBusy(loginForm, true);
+    const { error } = await db.auth.signInWithPassword({ email, password });
+    setBusy(loginForm, false);
+    if (error) return fail(loginForm, null, authMessage(error));
+
+    closeAuth();
+    toast(`Zdravo opet, ${state.currentUser ? state.currentUser.name : ""}`.trim());
   });
 
-  function signIn(user) {
-    state.currentUser = user;
-    renderAuthArea();
-    closeAuth();
+  async function logout() {
+    if (db) await db.auth.signOut();
+    else setUser(null);
+    toast("Odjavljen si");
   }
 
-  function logout() {
-    state.currentUser = null;
+  function setUser(user) {
+    state.currentUser = user;
     renderAuthArea();
-    toast("Odjavljen si");
   }
 
   function renderAuthArea() {
     const user = state.currentUser;
     if (user) {
       authArea.innerHTML = `
-          <div class="user-chip">
-            <span class="avatar">${escapeHtml(user.name.charAt(0))}</span>
-            <span class="user-chip-name">${escapeHtml(user.name)}</span>
-            <button class="btn btn-ghost" type="button" data-logout>Odjava</button>
-          </div>`;
+        <div class="user-chip">
+          <span class="avatar">${escapeHtml(user.name.charAt(0))}</span>
+          <span class="user-chip-name">${escapeHtml(user.name)}</span>
+          <button class="btn btn-ghost" type="button" data-logout>Odjava</button>
+        </div>`;
     } else {
       authArea.innerHTML = `
-          <button class="btn btn-ghost" type="button" data-auth-open="login">Prijava</button>
-          <button class="btn btn-primary" type="button" data-auth-open="register">Registracija</button>`;
+        <button class="btn btn-ghost" type="button" data-auth-open="login">Prijava</button>
+        <button class="btn btn-primary" type="button" data-auth-open="register">Registracija</button>`;
     }
   }
 
+  function userFromSession(session) {
+    if (!session) return null;
+    const u = session.user;
+    const name = (u.user_metadata && u.user_metadata.username) || u.email.split("@")[0];
+    return { id: u.id, email: u.email, name };
+  }
+
+  /* ---------- Upload ---------- */
+  let selectedFile = null;
+  let selectedCollection = "";
+  let selectedSize = { width: 0, height: 0 };
+  let previewUrl = null;
+
+  function renderCatPicker() {
+    catPicker.innerHTML = COLLECTIONS.map(
+      (c) => `<button type="button" class="chip" data-cat="${escapeHtml(c)}" aria-pressed="false">${escapeHtml(c)}</button>`
+    ).join("");
+  }
+
+  catPicker.addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-cat]");
+    if (!chip) return;
+    selectedCollection = chip.dataset.cat;
+    catPicker.querySelectorAll("[data-cat]").forEach((c) => c.setAttribute("aria-pressed", String(c === chip)));
+  });
+
+  function openUpload() {
+    if (!state.currentUser) {
+      toast("Prijavi se da objaviš sliku");
+      return openAuth("login");
+    }
+    if (!db) {
+      return toast("Upload radi tek kad povežeš Supabase (js/config.js)");
+    }
+    lastFocus = document.activeElement;
+    resetUpload();
+    if (state.collection !== "Home") {
+      const chip = catPicker.querySelector(`[data-cat="${CSS.escape(state.collection)}"]`);
+      if (chip) chip.click();
+    }
+    uploadModal.classList.add("is-open");
+    uploadModal.setAttribute("aria-hidden", "false");
+    lockScroll(true);
+    setTimeout(() => dropzone.focus({ preventScroll: true }), 60);
+  }
+
+  function closeUpload() {
+    uploadModal.classList.remove("is-open");
+    uploadModal.setAttribute("aria-hidden", "true");
+    lockScroll(false);
+    if (lastFocus) lastFocus.focus({ preventScroll: true });
+  }
+
+  function resetUpload() {
+    uploadForm.reset();
+    clearErrors(uploadForm);
+    setFile(null);
+    selectedCollection = "";
+    catPicker.querySelectorAll("[data-cat]").forEach((c) => c.setAttribute("aria-pressed", "false"));
+    uploadSubmit.classList.remove("is-busy");
+    uploadSubmit.querySelector("span").textContent = "Objavi";
+  }
+
+  function setFile(file) {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = null;
+    selectedFile = file;
+    selectedSize = { width: 0, height: 0 };
+
+    if (!file) {
+      dropzone.classList.remove("has-file");
+      uploadPreview.hidden = true;
+      uploadPreview.removeAttribute("src");
+      clearFileBtn.hidden = true;
+      fileInput.value = "";
+      return;
+    }
+
+    previewUrl = URL.createObjectURL(file);
+    uploadPreview.src = previewUrl;
+    uploadPreview.hidden = false;
+    clearFileBtn.hidden = false;
+    dropzone.classList.add("has-file");
+    uploadPreview.onload = () => {
+      selectedSize = { width: uploadPreview.naturalWidth, height: uploadPreview.naturalHeight };
+    };
+
+    // Ako naslov još nije upisan, predloži ga iz imena fajla
+    const titleInput = uploadForm.elements.title;
+    if (!titleInput.value.trim()) {
+      const guess = file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
+      if (guess && !/^(img|image|dsc|photo|screenshot)?\s?\d+$/i.test(guess)) titleInput.value = guess.slice(0, 80);
+    }
+  }
+
+  function pickFile(file) {
+    clearErrors(uploadForm);
+    if (!file) return;
+    const okType = /^image\/(jpeg|png|webp|gif)$/.test(file.type) || /\.(jfif|jpe?g|png|webp|gif)$/i.test(file.name);
+    if (!okType) return fail(uploadForm, null, "Ovo nije slika. Dozvoljeno: JPG, JFIF, PNG, WEBP, GIF.");
+    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) return fail(uploadForm, null, `Slika je veća od ${MAX_UPLOAD_MB} MB.`);
+    setFile(file);
+  }
+
+  uploadBtn.addEventListener("click", openUpload);
+
+  dropzone.addEventListener("click", () => fileInput.click());
+  dropzone.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      fileInput.click();
+    }
+  });
+  fileInput.addEventListener("change", () => pickFile(fileInput.files[0]));
+  clearFileBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setFile(null);
+  });
+
+  ["dragenter", "dragover"].forEach((type) =>
+    dropzone.addEventListener(type, (e) => {
+      e.preventDefault();
+      dropzone.classList.add("is-dragging");
+    })
+  );
+  ["dragleave", "drop"].forEach((type) =>
+    dropzone.addEventListener(type, (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("is-dragging");
+    })
+  );
+  dropzone.addEventListener("drop", (e) => pickFile(e.dataTransfer.files[0]));
+
+  function contentTypeOf(file) {
+    if (file.type) return file.type;
+    if (/\.png$/i.test(file.name)) return "image/png";
+    if (/\.webp$/i.test(file.name)) return "image/webp";
+    if (/\.gif$/i.test(file.name)) return "image/gif";
+    return "image/jpeg"; // .jfif, .jpg, .jpeg
+  }
+
+  function extensionOf(type) {
+    return { "image/png": "png", "image/webp": "webp", "image/gif": "gif" }[type] || "jpg";
+  }
+
+  uploadForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    clearErrors(uploadForm);
+    const title = uploadForm.elements.title.value.trim();
+
+    if (!selectedFile) return fail(uploadForm, null, "Izaberi sliku.");
+    if (!title) return fail(uploadForm, "title", "Upiši naslov.");
+    if (!selectedCollection) return fail(uploadForm, null, "Izaberi kategoriju.");
+    if (!state.currentUser) return fail(uploadForm, null, "Sesija je istekla. Prijavi se ponovo.");
+
+    uploadSubmit.classList.add("is-busy");
+    uploadSubmit.querySelector("span").textContent = "Objavljujem…";
+
+    const type = contentTypeOf(selectedFile);
+    const random = Math.random().toString(36).slice(2, 8);
+    const path = `${state.currentUser.id}/${Date.now()}-${random}.${extensionOf(type)}`;
+
+    // 1) fajl ide u Storage
+    const up = await db.storage.from(BUCKET).upload(path, selectedFile, {
+      contentType: type,
+      cacheControl: "31536000",
+      upsert: false
+    });
+    if (up.error) {
+      console.error(up.error);
+      uploadSubmit.classList.remove("is-busy");
+      uploadSubmit.querySelector("span").textContent = "Objavi";
+      return fail(uploadForm, null, "Upload nije uspio: " + up.error.message);
+    }
+
+    // 2) podaci o slici idu u bazu
+    const { data, error } = await db
+      .from("pins")
+      .insert({
+        title,
+        collection: selectedCollection,
+        image_path: path,
+        width: selectedSize.width || null,
+        height: selectedSize.height || null
+      })
+      .select("id, title, collection, image_path, width, height, created_at, user_id, profiles(username)")
+      .single();
+
+    if (error) {
+      console.error(error);
+      await db.storage.from(BUCKET).remove([path]); // počisti fajl ako baza odbije
+      uploadSubmit.classList.remove("is-busy");
+      uploadSubmit.querySelector("span").textContent = "Objavi";
+      return fail(uploadForm, null, "Objava nije sačuvana: " + error.message);
+    }
+
+    const pin = rowToPin(data);
+    state.remote.unshift(pin);
+    rebuildAll();
+    closeUpload();
+
+    // Prikaži kategoriju u koju je slika objavljena
+    if (state.collection !== "Home" && state.collection !== pin.collection) {
+      state.collection = pin.collection;
+      chips.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.collection === pin.collection)));
+    }
+    applyFilters(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    toast("Slika je objavljena");
+  });
+
   /* ---------- Tastatura ---------- */
   function isAnyOverlayOpen() {
-    return (
-      viewer.classList.contains("is-open") ||
-      authModal.classList.contains("is-open")
-    );
+    return [viewer, authModal, uploadModal].some((el) => el.classList.contains("is-open"));
   }
 
   document.addEventListener("keydown", (e) => {
+    if (uploadModal.classList.contains("is-open")) {
+      if (e.key === "Escape") closeUpload();
+      return;
+    }
     if (authModal.classList.contains("is-open")) {
       if (e.key === "Escape") closeAuth();
       return;
@@ -667,5 +1034,28 @@
   /* ---------- Start ---------- */
   syncThemeToggle();
   renderChips();
-  applyFilters();
+  renderCatPicker();
+  buildLocalPins();
+  rebuildAll();
+  applyFilters(true);
+
+  if (db) {
+    // Prati prijavu/odjavu (i automatski vrati sesiju nakon osvježavanja)
+    db.auth.onAuthStateChange((event, session) => {
+      const before = state.currentUser && state.currentUser.id;
+      setUser(userFromSession(session));
+      const after = state.currentUser && state.currentUser.id;
+      if (before !== after) {
+        // Supabase preporučuje da se ne čeka unutar ovog callbacka
+        setTimeout(async () => {
+          await loadMyLikes();
+          state.all.forEach(refreshCardLikes);
+          if (state.openIndex > -1) renderViewer();
+        }, 0);
+      }
+    });
+    refreshFromServer();
+  } else {
+    console.info("xsevy: Supabase nije podešen (js/config.js). Stranica radi lokalno.");
+  }
 })();
