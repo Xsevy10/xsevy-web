@@ -1,0 +1,10 @@
+# Fajlovi koji NE idu na GitHub
+supabase/
+*.sql
+*.zip
+
+# Editor i sistemski fajlovi
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini

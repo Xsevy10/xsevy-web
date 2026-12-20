@@ -327,6 +327,34 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
   color: var(--bg);
 }
 
+/* Favoriti */
+.chip-fav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 13px;
+  color: var(--violet-600);
+  border-color: var(--violet-200);
+}
+[data-theme="dark"] .chip-fav { color: var(--violet-300); border-color: #3F3359; }
+.chip-fav svg { width: 15px; height: 15px; fill: currentColor; stroke-width: 1.6; }
+.chip-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  background: var(--violet-100);
+  color: var(--violet-700);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+[data-theme="dark"] .chip-count { background: #33264D; color: var(--violet-200); }
+.chip-fav[aria-pressed="true"] { color: var(--bg); }
+.chip-fav[aria-pressed="true"] .chip-count { background: var(--violet-300); color: var(--white); }
+
 /* ---------- Mreža (masonry) ---------- */
 .feed { padding: 0 22px 60px; }
 
@@ -417,6 +445,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .pin:hover .pin-quick, .pin-quick:focus-visible { opacity: 1; transform: none; }
 .pin-quick.is-liked { opacity: 1; transform: none; color: var(--violet-600); }
 .pin-quick.is-liked svg { fill: currentColor; }
+
+/* Telefon/tablet nemaju hover: srce je stalno vidljivo, pa nema slučajnih lajkova */
+@media (hover: none) {
+  .pin-quick { opacity: 1; transform: none; width: 34px; height: 34px; top: 8px; right: 8px; background: rgba(255, 255, 255, .88); }
+  .pin-quick svg { width: 16px; height: 16px; }
+}
 
 .pin-meta {
   display: flex;
@@ -1050,6 +1084,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
   .admin-item img { width: 72px; height: 90px; }
   .admin-btn { padding: 0 10px; }
 }
+
+/* Odjava u "Moj račun" */
+.account-logout { margin-bottom: 18px; }
 
 /* Promjena imena */
 .username-form { margin-bottom: 18px; gap: 6px; }
