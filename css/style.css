@@ -66,10 +66,13 @@
 /* ---------- Osnova ---------- */
 *, *::before, *::after { box-sizing: border-box; }
 
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overflow-x: hidden; overflow-x: clip; }
 
 body {
   margin: 0;
+  overflow-x: hidden;
+  overflow-x: clip;
+  max-width: 100%;
   font-family: var(--font-ui);
   font-size: 15px;
   line-height: 1.5;
@@ -671,16 +674,23 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
   position: fixed;
   inset: 0;
   z-index: 70;
-  display: grid;
-  place-items: center;
-  padding: 20px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 20px 20px calc(20px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   visibility: hidden;
   pointer-events: none;
 }
+.modal-backdrop { position: fixed; }
 .modal.is-open { visibility: visible; pointer-events: auto; }
 
 .modal-card {
   position: relative;
+  flex: none;
+  margin: auto 0;
   width: min(420px, 100%);
   padding: 30px 28px 24px;
   border-radius: var(--r-xl);
@@ -989,7 +999,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 [data-theme="dark"] .user-chip-main:hover .user-chip-name { color: var(--violet-200); }
 
 /* Admin lista */
-.admin-card { width: min(640px, 100%); max-height: calc(100vh - 40px); display: flex; flex-direction: column; }
+.admin-card { width: min(640px, 100%); max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); display: flex; flex-direction: column; }
 .admin-list { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; margin: 0 -6px; padding: 0 6px 4px; }
 .admin-empty { margin: 10px 0; color: var(--muted); }
 
@@ -1156,7 +1166,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 @media (max-width: 900px) {
   .viewer { padding: 20px; }
   .viewer-nav { display: none; }
-  .viewer-card { flex-direction: column; max-height: calc(100vh - 40px); overflow-y: auto; }
+  .viewer-card { flex-direction: column; max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
   .viewer-media img { max-height: 60vh; }
   .viewer-panel { flex: none; padding: 6px 8px 10px; }
   .viewer-hint { display: none; }
@@ -1185,6 +1195,33 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
   .auth .btn-ghost { display: none; }
   .field-row { grid-template-columns: 1fr; }
 }
+
+@media (max-width: 720px) {
+  /* iPhone zumira stranicu kad je tekst u polju manji od 16px */
+  .field input, .field textarea, .search input { font-size: 16px; }
+
+  .modal { padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); }
+  .modal-card { padding: 24px 18px 18px; border-radius: var(--r-lg); }
+  .modal-title { font-size: 24px; margin-bottom: 16px; }
+  .modal-close { top: 12px; right: 12px; }
+
+  .dropzone { min-height: 150px; }
+  .dropzone-empty { padding: 18px 14px; }
+  .dropzone-icon { width: 44px; height: 44px; margin-bottom: 4px; }
+  .dropzone-preview { max-height: 220px; }
+
+  .cat-picker .chip { height: 34px; padding: 0 13px; font-size: 13.5px; }
+  .btn-block { height: 48px; }
+
+  /* gornja traka: manje mjesta, bez prelijevanja */
+  .user-chip { padding: 0 4px 0 3px; gap: 6px; }
+  .user-chip .btn { padding: 0 10px; }
+  .admin-btn { padding: 0 10px; }
+  .topbar { gap: 10px; }
+}
+
+/* Dugmad reaguju na dodir bez kašnjenja */
+button, .chip, .pin, .dropzone { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; }
