@@ -17,7 +17,16 @@
       ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY)
       : null;
   const BUCKET = "pins";
+  const PIN_COLUMNS = "id, title, collection, image_path, width, height, hidden, created_at, user_id, profiles(username)";
   const MAX_UPLOAD_MB = 10;
+  const DAILY_LIMIT = 7;
+  const REPORT_REASONS = [
+    { id: "neprikladno", label: "Neprikladan sadržaj" },
+    { id: "spam", label: "Spam" },
+    { id: "nasilje", label: "Nasilje ili mržnja" },
+    { id: "autorska_prava", label: "Tuđa slika / autorska prava" },
+    { id: "drugo", label: "Nešto drugo" }
+  ];
 
   /* ---------- Stanje ---------- */
   const state = {
@@ -33,7 +42,9 @@
     openIndex: -1,
     columns: 0,
     users: [],            // samo za rad bez Supabasea
-    currentUser: null     // { id, email, name }
+    currentUser: null,    // { id, email, name }
+    isAdmin: false,
+    uploadsToday: 0
   };
 
   /* ---------- Elementi ---------- */
@@ -78,6 +89,23 @@
   const clearFileBtn = $("#clearFile");
   const catPicker = $("#catPicker");
   const uploadSubmit = $("#uploadSubmit");
+  const uploadQuota = $("#uploadQuota");
+
+  const reportBtn = $("#reportBtn");
+  const hiddenBadge = $("#hiddenBadge");
+  const reportModal = $("#reportModal");
+  const reportForm = $("#reportForm");
+  const reasonPicker = $("#reasonPicker");
+
+  const adminModal = $("#adminModal");
+  const adminList = $("#adminList");
+
+  const accountModal = $("#accountModal");
+  const accountName = $("#accountName");
+  const accountEmail = $("#accountEmail");
+  const accountAvatar = $("#accountAvatar");
+  const accountUploads = $("#accountUploads");
+  const deleteAccountForm = $("#deleteAccountForm");
 
   /* ---------- Ikone ---------- */
   const ICON_HEART =
@@ -152,6 +180,7 @@
       width: row.width || 3,
       height: row.height || 4,
       likes: 0,
+      hidden: !!row.hidden,
       date: row.created_at
     };
   }
@@ -160,7 +189,7 @@
     if (!db) return;
     const { data, error } = await db
       .from("pins")
-      .select("id, title, collection, image_path, width, height, created_at, user_id, profiles(username)")
+      .select(PIN_COLUMNS)
       .order("created_at", { ascending: false })
       .limit(500);
     if (error) {
@@ -240,6 +269,7 @@
       <div class="pin-media" style="aspect-ratio:${w} / ${h}">
         <div class="slot">${ICON_IMAGE}<span>${pin.local ? `${w} × ${h}` : "Učitavanje"}</span></div>
         ${pin.src ? `<img src="${escapeHtml(pin.src)}" alt="${escapeHtml(pin.title || "")}" loading="lazy" decoding="async" />` : ""}
+        ${pin.hidden ? '<span class="pin-badge">Skriveno</span>' : ""}
         <button class="pin-quick${liked ? " is-liked" : ""}" type="button" aria-label="Sviđa mi se" aria-pressed="${liked}">${ICON_HEART}</button>
       </div>
       <div class="pin-meta">
@@ -481,7 +511,9 @@
     renderViewerLikes(pin, false);
 
     const mine = !!(state.currentUser && pin.ownerId && pin.ownerId === state.currentUser.id);
-    deleteBtn.hidden = !mine;
+    deleteBtn.hidden = !(mine || (state.isAdmin && !pin.local));
+    reportBtn.hidden = !db || pin.local || mine;
+    hiddenBadge.hidden = !pin.hidden;
     resetDeleteBtn();
 
     viewerPrev.disabled = state.openIndex <= 0;
@@ -570,6 +602,7 @@
     closeViewer();
     applyFilters(false);
     toast("Objava je obrisana");
+    if (state.isAdmin) refreshAdminBadge();
   });
 
   /* ---------- Preuzimanje ---------- */
@@ -651,6 +684,11 @@
     if (e.target.closest("[data-auth-close]")) closeAuth();
     if (e.target.closest("[data-logout]")) logout();
     if (e.target.closest("[data-upload-close]")) closeUpload();
+    if (e.target.closest("[data-report-close]")) closeModal(reportModal);
+    if (e.target.closest("[data-admin-close]")) closeModal(adminModal);
+    if (e.target.closest("[data-account-close]")) closeModal(accountModal);
+    if (e.target.closest("[data-admin-open]")) openAdmin();
+    if (e.target.closest("[data-account-open]")) openAccount();
   });
 
   function clearErrors(form) {
@@ -714,6 +752,11 @@
     }
 
     setBusy(registerForm, true);
+    const avail = await db.rpc("username_available", { name });
+    if (!avail.error && avail.data === false) {
+      setBusy(registerForm, false);
+      return fail(registerForm, "name", "To ime je zauzeto. Izaberi drugo.");
+    }
     const { data, error } = await db.auth.signUp({
       email,
       password,
@@ -780,11 +823,15 @@
     const user = state.currentUser;
     if (user) {
       authArea.innerHTML = `
+        ${state.isAdmin ? `<button class="btn btn-ghost admin-btn" type="button" data-admin-open>Prijave<span class="admin-count" id="adminCount" hidden>0</span></button>` : ""}
         <div class="user-chip">
-          <span class="avatar">${escapeHtml(user.name.charAt(0))}</span>
-          <span class="user-chip-name">${escapeHtml(user.name)}</span>
+          <button class="user-chip-main" type="button" data-account-open title="Moj račun">
+            <span class="avatar">${escapeHtml(user.name.charAt(0))}</span>
+            <span class="user-chip-name">${escapeHtml(user.name)}</span>
+          </button>
           <button class="btn btn-ghost" type="button" data-logout>Odjava</button>
         </div>`;
+      if (state.isAdmin) refreshAdminBadge();
     } else {
       authArea.innerHTML = `
         <button class="btn btn-ghost" type="button" data-auth-open="login">Prijava</button>
@@ -832,6 +879,8 @@
       const chip = catPicker.querySelector(`[data-cat="${CSS.escape(state.collection)}"]`);
       if (chip) chip.click();
     }
+    renderQuota();
+    loadUploadsToday().then(renderQuota);
     uploadModal.classList.add("is-open");
     uploadModal.setAttribute("aria-hidden", "false");
     lockScroll(true);
@@ -947,6 +996,10 @@
     if (!selectedCollection) return fail(uploadForm, null, "Izaberi kategoriju.");
     if (!state.currentUser) return fail(uploadForm, null, "Sesija je istekla. Prijavi se ponovo.");
 
+    if (!state.isAdmin && state.uploadsToday >= DAILY_LIMIT) {
+      return fail(uploadForm, null, "Dostigao si dnevni limit od 7 slika. Probaj sutra.");
+    }
+
     uploadSubmit.classList.add("is-busy");
     uploadSubmit.querySelector("span").textContent = "Objavljujem…";
 
@@ -977,7 +1030,7 @@
         width: selectedSize.width || null,
         height: selectedSize.height || null
       })
-      .select("id, title, collection, image_path, width, height, created_at, user_id, profiles(username)")
+      .select(PIN_COLUMNS)
       .single();
 
     if (error) {
@@ -985,10 +1038,16 @@
       await db.storage.from(BUCKET).remove([path]); // počisti fajl ako baza odbije
       uploadSubmit.classList.remove("is-busy");
       uploadSubmit.querySelector("span").textContent = "Objavi";
+      if (/DAILY_LIMIT/.test(error.message)) {
+        state.uploadsToday = DAILY_LIMIT;
+        renderQuota();
+        return fail(uploadForm, null, "Dostigao si dnevni limit od 7 slika. Probaj sutra.");
+      }
       return fail(uploadForm, null, "Objava nije sačuvana: " + error.message);
     }
 
     const pin = rowToPin(data);
+    state.uploadsToday += 1;
     state.remote.unshift(pin);
     rebuildAll();
     closeUpload();
@@ -1003,12 +1062,302 @@
     toast("Slika je objavljena");
   });
 
+  /* ---------- Opći prozori ---------- */
+  function openModal(modal) {
+    if (!viewer.classList.contains("is-open")) lastFocus = document.activeElement;
+    modal.classList.add("is-open");
+    modal.setAttribute("aria-hidden", "false");
+    lockScroll(true);
+  }
+
+  function closeModal(modal) {
+    modal.classList.remove("is-open");
+    modal.setAttribute("aria-hidden", "true");
+    lockScroll(false);
+    if (lastFocus && !viewer.classList.contains("is-open")) lastFocus.focus({ preventScroll: true });
+  }
+
+  /* ---------- Dnevni limit ---------- */
+  async function loadUploadsToday() {
+    if (!db || !state.currentUser) return;
+    const { data, error } = await db.rpc("my_uploads_today");
+    if (!error && typeof data === "number") state.uploadsToday = data;
+  }
+
+  function renderQuota() {
+    if (state.isAdmin) {
+      uploadQuota.textContent = "Admin: bez dnevnog limita";
+      uploadQuota.classList.remove("is-full");
+      uploadSubmit.disabled = false;
+      return;
+    }
+    const used = Math.min(state.uploadsToday, DAILY_LIMIT);
+    const full = used >= DAILY_LIMIT;
+    uploadQuota.textContent = full
+      ? "Dostigao si dnevni limit (7 od 7). Probaj sutra."
+      : `Danas si objavio ${used} od ${DAILY_LIMIT} slika`;
+    uploadQuota.classList.toggle("is-full", full);
+    uploadSubmit.disabled = full;
+  }
+
+  /* ---------- Prijava slike ---------- */
+  let reportPin = null;
+  let reportReason = "";
+
+  reasonPicker.innerHTML = REPORT_REASONS.map(
+    (r) => `<button type="button" class="chip" data-reason="${r.id}" aria-pressed="false">${escapeHtml(r.label)}</button>`
+  ).join("");
+
+  reasonPicker.addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-reason]");
+    if (!chip) return;
+    reportReason = chip.dataset.reason;
+    reasonPicker.querySelectorAll("[data-reason]").forEach((c) => c.setAttribute("aria-pressed", String(c === chip)));
+  });
+
+  reportBtn.addEventListener("click", () => {
+    const pin = state.visible[state.openIndex];
+    if (!pin) return;
+    if (!state.currentUser) {
+      toast("Prijavi se da prijaviš sliku");
+      return openAuth("login");
+    }
+    reportPin = pin;
+    reportReason = "";
+    reportForm.reset();
+    clearErrors(reportForm);
+    reasonPicker.querySelectorAll("[data-reason]").forEach((c) => c.setAttribute("aria-pressed", "false"));
+    reportForm.querySelector('button[type="submit"]').classList.remove("is-busy");
+    openModal(reportModal);
+  });
+
+  reportForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    clearErrors(reportForm);
+    if (!reportReason) return fail(reportForm, null, "Izaberi razlog.");
+    const note = reportForm.elements.note.value.trim().slice(0, 300);
+    setBusy(reportForm, true);
+    const { error } = await db.from("reports").insert({
+      pin_id: reportPin.id,
+      reason: reportReason,
+      note: note || null
+    });
+    setBusy(reportForm, false);
+    if (error) {
+      if (error.code === "23505") {
+        closeModal(reportModal);
+        return toast("Ovu sliku si već prijavio");
+      }
+      console.error(error);
+      return fail(reportForm, null, "Prijava nije poslana. Pokušaj ponovo.");
+    }
+    closeModal(reportModal);
+    toast("Hvala, pregledat ćemo prijavu");
+  });
+
+  /* ---------- Admin ---------- */
+  const REASON_LABEL = Object.fromEntries(REPORT_REASONS.map((r) => [r.id, r.label]));
+
+  async function checkAdmin() {
+    state.isAdmin = false;
+    if (db && state.currentUser) {
+      const { data, error } = await db.rpc("is_admin");
+      state.isAdmin = !error && data === true;
+    }
+    renderAuthArea();
+  }
+
+  async function refreshAdminBadge() {
+    if (!db || !state.isAdmin) return;
+    const { data, error } = await db.rpc("open_reports_count");
+    const badge = document.getElementById("adminCount");
+    if (!badge || error) return;
+    badge.textContent = data;
+    badge.hidden = !data;
+  }
+
+  async function openAdmin() {
+    if (!state.isAdmin) return;
+    adminList.innerHTML = '<p class="admin-empty">Učitavanje…</p>';
+    openModal(adminModal);
+    await renderAdminList();
+  }
+
+  async function renderAdminList() {
+    const { data, error } = await db
+      .from("reports")
+      .select("id, pin_id, reason, note, created_at, pins(id, title, image_path, hidden, user_id, profiles(username))")
+      .eq("status", "open")
+      .order("created_at", { ascending: false })
+      .limit(200);
+
+    if (error) {
+      console.error(error);
+      adminList.innerHTML = '<p class="admin-empty">Prijave se nisu mogle učitati.</p>';
+      return;
+    }
+
+    // Grupiši po slici
+    const groups = new Map();
+    data.forEach((r) => {
+      if (!r.pins) return;
+      if (!groups.has(r.pin_id)) groups.set(r.pin_id, { pin: r.pins, reports: [] });
+      groups.get(r.pin_id).reports.push(r);
+    });
+
+    if (!groups.size) {
+      adminList.innerHTML = '<p class="admin-empty">Nema novih prijava.</p>';
+      refreshAdminBadge();
+      return;
+    }
+
+    adminList.innerHTML = [...groups.values()].map(({ pin, reports }) => {
+      const url = db.storage.from(BUCKET).getPublicUrl(pin.image_path).data.publicUrl;
+      const who = (pin.profiles && pin.profiles.username) || "korisnik";
+      const items = reports.map((r) => `
+        <li><strong>${escapeHtml(REASON_LABEL[r.reason] || r.reason)}</strong>
+        ${r.note ? `<span>“${escapeHtml(r.note)}”</span>` : ""}
+        <time>${formatDate(r.created_at)}</time></li>`).join("");
+      return `
+        <article class="admin-item" data-pin="${pin.id}">
+          <img src="${escapeHtml(url)}" alt="" loading="lazy" />
+          <div class="admin-body">
+            <div class="admin-head">
+              <strong>${escapeHtml(pin.title)}</strong>
+              <span>${escapeHtml(who)} · ${reports.length} ${reports.length === 1 ? "prijava" : "prijave"}${pin.hidden ? " · <em>skriveno</em>" : ""}</span>
+            </div>
+            <ul class="admin-reports">${items}</ul>
+            <div class="admin-actions">
+              <button class="btn btn-danger" type="button" data-admin-delete>Obriši sliku</button>
+              <button class="btn btn-ghost" type="button" data-admin-dismiss>Odbij prijave</button>
+            </div>
+          </div>
+        </article>`;
+    }).join("");
+    refreshAdminBadge();
+  }
+
+  adminList.addEventListener("click", async (e) => {
+    const item = e.target.closest(".admin-item");
+    if (!item) return;
+    const pinId = item.dataset.pin;
+    const btn = e.target.closest("button");
+    if (!btn) return;
+
+    if (btn.hasAttribute("data-admin-delete")) {
+      if (!btn.classList.contains("is-armed")) {
+        btn.classList.add("is-armed");
+        btn.textContent = "Klikni ponovo";
+        setTimeout(() => { btn.classList.remove("is-armed"); btn.textContent = "Obriši sliku"; }, 4000);
+        return;
+      }
+      btn.classList.add("is-busy");
+      const { data: row } = await db.from("pins").select("image_path").eq("id", pinId).single();
+      const { error } = await db.from("pins").delete().eq("id", pinId);
+      if (error) {
+        console.error(error);
+        btn.classList.remove("is-busy");
+        return toast("Brisanje nije uspjelo");
+      }
+      if (row) await db.storage.from(BUCKET).remove([row.image_path]);
+      removePinLocally(pinId);
+      toast("Slika je obrisana");
+    } else if (btn.hasAttribute("data-admin-dismiss")) {
+      btn.classList.add("is-busy");
+      const r1 = await db.from("reports").update({ status: "dismissed" }).eq("pin_id", pinId).eq("status", "open");
+      const r2 = await db.from("pins").update({ hidden: false }).eq("id", pinId);
+      if (r1.error || r2.error) {
+        console.error(r1.error || r2.error);
+        btn.classList.remove("is-busy");
+        return toast("Nije uspjelo");
+      }
+      const pin = state.byKey.get(`db-${pinId}`);
+      if (pin) { pin.hidden = false; cardCache.delete(pin.key); applyFilters(false); }
+      toast("Prijave su odbijene");
+    }
+    await renderAdminList();
+  });
+
+  function removePinLocally(pinId) {
+    const key = `db-${pinId}`;
+    state.remote = state.remote.filter((p) => p.key !== key);
+    cardCache.delete(key);
+    rebuildAll();
+    applyFilters(false);
+  }
+
+  /* ---------- Moj račun / brisanje računa ---------- */
+  async function openAccount() {
+    const user = state.currentUser;
+    if (!user) return;
+    accountName.textContent = user.name;
+    accountEmail.textContent = user.email || "";
+    accountAvatar.textContent = user.name.charAt(0);
+    accountUploads.textContent = "…";
+    deleteAccountForm.reset();
+    clearErrors(deleteAccountForm);
+    setBusy(deleteAccountForm, false);
+    openModal(accountModal);
+    const mine = state.remote.filter((p) => p.ownerId === user.id).length;
+    await loadUploadsToday();
+    accountUploads.textContent = `${mine} ${mine === 1 ? "objava" : "objava"} · danas ${state.isAdmin ? state.uploadsToday : `${Math.min(state.uploadsToday, DAILY_LIMIT)}/${DAILY_LIMIT}`}`;
+  }
+
+  deleteAccountForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    clearErrors(deleteAccountForm);
+    const typed = deleteAccountForm.elements.confirm.value.trim().toUpperCase();
+    if (typed !== "OBRIŠI" && typed !== "OBRISI") {
+      return fail(deleteAccountForm, "confirm", "Upiši OBRIŠI da potvrdiš.");
+    }
+    if (!db) {
+      state.users = state.users.filter((u) => u.id !== state.currentUser.id);
+      setUser(null);
+      closeModal(accountModal);
+      return toast("Račun je obrisan");
+    }
+
+    setBusy(deleteAccountForm, true);
+    const uid = state.currentUser.id;
+
+    // 1) obriši sve fajlove iz svog foldera u Storageu
+    try {
+      const { data: files } = await db.storage.from(BUCKET).list(uid, { limit: 1000 });
+      const paths = (files || []).map((f) => `${uid}/${f.name}`);
+      if (paths.length) await db.storage.from(BUCKET).remove(paths);
+    } catch (err) {
+      console.error(err);
+    }
+
+    // 2) obriši račun (profil, objave, lajkovi i prijave idu automatski)
+    const { error } = await db.rpc("delete_my_account");
+    if (error) {
+      console.error(error);
+      setBusy(deleteAccountForm, false);
+      return fail(deleteAccountForm, null, "Brisanje nije uspjelo. Pokušaj ponovo.");
+    }
+
+    await db.auth.signOut();
+    closeModal(accountModal);
+    state.remote = state.remote.filter((p) => p.ownerId !== uid);
+    rebuildAll();
+    cardCache.clear();
+    applyFilters(false);
+    toast("Tvoj račun i sve tvoje slike su obrisani");
+  });
+
   /* ---------- Tastatura ---------- */
   function isAnyOverlayOpen() {
-    return [viewer, authModal, uploadModal].some((el) => el.classList.contains("is-open"));
+    return [viewer, authModal, uploadModal, reportModal, adminModal, accountModal].some((el) => el.classList.contains("is-open"));
   }
 
   document.addEventListener("keydown", (e) => {
+    for (const m of [reportModal, accountModal, adminModal]) {
+      if (m.classList.contains("is-open")) {
+        if (e.key === "Escape") closeModal(m);
+        return;
+      }
+    }
     if (uploadModal.classList.contains("is-open")) {
       if (e.key === "Escape") closeUpload();
       return;
@@ -1043,11 +1392,21 @@
     // Prati prijavu/odjavu (i automatski vrati sesiju nakon osvježavanja)
     db.auth.onAuthStateChange((event, session) => {
       const before = state.currentUser && state.currentUser.id;
-      setUser(userFromSession(session));
+      const next = userFromSession(session);
+      if ((next && next.id) !== before) state.isAdmin = false;
+      setUser(next);
       const after = state.currentUser && state.currentUser.id;
       if (before !== after) {
         // Supabase preporučuje da se ne čeka unutar ovog callbacka
         setTimeout(async () => {
+          await checkAdmin();
+          if (state.isAdmin) {
+            // admin vidi i skrivene objave
+            await loadRemotePins();
+            rebuildAll();
+            cardCache.clear();
+            applyFilters(false);
+          }
           await loadMyLikes();
           state.all.forEach(refreshCardLikes);
           if (state.openIndex > -1) renderViewer();

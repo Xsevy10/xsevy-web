@@ -12,12 +12,7 @@
   <link rel="stylesheet" href="css/style.css" />
 
   <!-- Tema se postavlja prije iscrtavanja da ne bi bljesnula pogrešna boja -->
-  <script>
-    (function () {
-      var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-    })();
-  </script>
+  <script src="js/theme.js"></script>
 </head>
 <body>
 
@@ -100,6 +95,7 @@
           </button>
         </div>
 
+        <span class="hidden-badge" id="hiddenBadge" hidden>Skriveno zbog prijava</span>
         <h2 class="viewer-title" id="viewerTitle"></h2>
 
         <div class="like-block">
@@ -123,6 +119,11 @@
         <button class="btn btn-danger btn-block" id="deleteBtn" type="button" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></svg>
           <span>Obriši objavu</span>
+        </button>
+
+        <button class="report-link" id="reportBtn" type="button" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2 4 2 4H5" /></svg>
+          <span>Prijavi sliku</span>
         </button>
 
         <dl class="meta">
@@ -233,8 +234,81 @@
           <div class="cat-picker" id="catPicker"></div>
         </div>
 
+        <p class="upload-quota" id="uploadQuota"></p>
         <p class="form-error" aria-live="polite"></p>
         <button class="btn btn-primary btn-block" id="uploadSubmit" type="submit"><span>Objavi</span></button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== Prijava slike ===== -->
+  <div class="modal" id="reportModal" aria-hidden="true">
+    <div class="modal-backdrop" data-report-close></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="reportTitle">
+      <button class="icon-btn modal-close" type="button" data-report-close aria-label="Zatvori">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+      <p class="modal-brand">xsevy</p>
+      <h2 class="modal-title" id="reportTitle">Prijavi sliku</h2>
+      <form class="auth-form" id="reportForm" novalidate>
+        <div class="field">
+          <span>Razlog</span>
+          <div class="cat-picker" id="reasonPicker"></div>
+        </div>
+        <label class="field">
+          <span>Napomena <em class="field-optional">(nije obavezno)</em></span>
+          <textarea name="note" rows="3" maxlength="300" placeholder="Šta nije u redu sa slikom?"></textarea>
+        </label>
+        <p class="form-error" aria-live="polite"></p>
+        <button class="btn btn-primary btn-block" type="submit">Pošalji prijavu</button>
+        <p class="form-switch">Prijave vidi samo administrator.</p>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== Admin: prijave ===== -->
+  <div class="modal" id="adminModal" aria-hidden="true">
+    <div class="modal-backdrop" data-admin-close></div>
+    <div class="modal-card admin-card" role="dialog" aria-modal="true" aria-labelledby="adminTitle">
+      <button class="icon-btn modal-close" type="button" data-admin-close aria-label="Zatvori">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+      <p class="modal-brand">xsevy admin</p>
+      <h2 class="modal-title" id="adminTitle">Prijave</h2>
+      <div class="admin-list" id="adminList"></div>
+    </div>
+  </div>
+
+  <!-- ===== Moj račun ===== -->
+  <div class="modal" id="accountModal" aria-hidden="true">
+    <div class="modal-backdrop" data-account-close></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="accountTitle">
+      <button class="icon-btn modal-close" type="button" data-account-close aria-label="Zatvori">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+      <p class="modal-brand">xsevy</p>
+      <h2 class="modal-title" id="accountTitle">Moj račun</h2>
+
+      <div class="account-head">
+        <span class="avatar" id="accountAvatar"></span>
+        <div class="uploader-text">
+          <strong id="accountName"></strong>
+          <span id="accountEmail"></span>
+        </div>
+      </div>
+      <dl class="meta account-meta">
+        <div><dt>Objave</dt><dd id="accountUploads"></dd></div>
+      </dl>
+
+      <form class="danger-zone auth-form" id="deleteAccountForm" novalidate>
+        <p class="danger-title">Obriši račun</p>
+        <p class="danger-text">Trajno se brišu tvoj račun, sve tvoje slike i lajkovi. Ovo se ne može vratiti.</p>
+        <label class="field">
+          <span>Upiši <strong>OBRIŠI</strong> za potvrdu</span>
+          <input name="confirm" type="text" autocomplete="off" placeholder="OBRIŠI" />
+        </label>
+        <p class="form-error" aria-live="polite"></p>
+        <button class="btn btn-danger btn-block" type="submit">Trajno obriši račun</button>
       </form>
     </div>
   </div>
@@ -265,8 +339,11 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <!-- Supabase biblioteka (mora biti prije config.js i app.js) -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- Supabase biblioteka, zaključana verzija + provjera (integrity).
+       Mora biti prije config.js i app.js. -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"
+          integrity="sha384-FwcSWLQVADltHPNUvAcFYVAWQOxfo21+ooyn1d4/w2k41CctUzs4Fn9o3nO11RE7"
+          crossorigin="anonymous"></script>
   <script src="js/config.js"></script>
   <script src="js/data.js"></script>
   <script src="js/app.js"></script>
