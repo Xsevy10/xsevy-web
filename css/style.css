@@ -193,6 +193,29 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 }
 
 .search:focus-within .search-kbd { opacity: 0; }
+.search.has-value .search-kbd { display: none; }
+
+/* X za brisanje pretrage */
+.search-clear {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-right: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--violet-100);
+  color: var(--violet-700);
+  transition: background-color .2s, transform .25s var(--spring);
+}
+.search-clear[hidden] { display: none; }
+.search-clear svg { width: 15px; height: 15px; stroke-width: 2.2; }
+.search-clear:hover { background: var(--violet-200); }
+.search-clear:active { transform: scale(.9); }
+[data-theme="dark"] .search-clear { background: #33264D; color: var(--violet-200); }
+[data-theme="dark"] .search-clear:hover { background: #3F3359; }
 
 /* Prekidač teme */
 .theme-toggle {
@@ -816,6 +839,36 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--violet-300) 22%, transparent);
 }
 .field input.is-invalid { border-color: #E0567A; }
+
+/* Polje za lozinku s okom */
+.pass-wrap { position: relative; }
+.pass-wrap input { padding-right: 50px; }
+.pass-toggle {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  margin-top: -19px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  transition: color .2s, background-color .2s;
+}
+.pass-toggle:hover { color: var(--violet-600); background: var(--card-hover); }
+[data-theme="dark"] .pass-toggle:hover { color: var(--violet-200); }
+.pass-toggle svg { width: 20px; height: 20px; grid-area: 1 / 1; }
+.pass-toggle .icon-eye-off { display: none; }
+.pass-toggle[aria-pressed="true"] { color: var(--violet-600); }
+[data-theme="dark"] .pass-toggle[aria-pressed="true"] { color: var(--violet-300); }
+.pass-toggle[aria-pressed="true"] .icon-eye { display: none; }
+.pass-toggle[aria-pressed="true"] .icon-eye-off { display: block; }
+/* sakrij Edge/IE ugrađeno oko da ne bude dva */
+.pass-wrap input::-ms-reveal, .pass-wrap input::-ms-clear { display: none; }
 
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 

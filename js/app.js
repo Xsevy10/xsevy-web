@@ -456,13 +456,76 @@
   }
 
   let searchTimer;
+  const searchClear = $("#searchClear");
+  const searchBox = searchInput.closest(".search");
+
+  function syncSearchClear() {
+    const has = searchInput.value.length > 0;
+    searchClear.hidden = !has;
+    searchBox.classList.toggle("has-value", has);
+  }
+
   searchInput.addEventListener("input", () => {
+    syncSearchClear();
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
       state.query = searchInput.value;
       applyFilters(true);
     }, 160);
   });
+
+  // X briše pretragu i odmah prikaže sve slike
+  function clearSearch() {
+    clearTimeout(searchTimer);
+    searchInput.value = "";
+    syncSearchClear();
+    if (state.query) {
+      state.query = "";
+      applyFilters(true);
+    }
+  }
+
+  searchClear.addEventListener("click", (e) => {
+    e.preventDefault(); // label inače prebaci fokus, a mi ga hoćemo u polju
+    clearSearch();
+    searchInput.focus();
+  });
+
+  // Esc u pretrazi: prvo obriše tekst, drugi Esc izađe iz polja
+  searchInput.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (searchInput.value) {
+      e.preventDefault();
+      clearSearch();
+    } else {
+      searchInput.blur();
+    }
+  });
+
+  /* ---------- Prikaži / sakrij lozinku ---------- */
+  document.querySelectorAll(".pass-toggle").forEach((btn) => {
+    const input = btn.parentElement.querySelector("input");
+    btn.addEventListener("click", () => {
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      btn.setAttribute("aria-pressed", String(show));
+      btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      // kursor ostaje na kraju teksta
+      input.focus({ preventScroll: true });
+      const end = input.value.length;
+      try { input.setSelectionRange(end, end); } catch (err) { /* nije bitno */ }
+    });
+  });
+
+  // Kad se forma zatvori ili resetuje, lozinke se ponovo sakriju
+  function hidePasswords(form) {
+    form.querySelectorAll(".pass-toggle").forEach((btn) => {
+      const input = btn.parentElement.querySelector("input");
+      input.type = "password";
+      btn.setAttribute("aria-pressed", "false");
+      btn.setAttribute("aria-label", "Show password");
+    });
+  }
 
   // "/" fokusira pretragu
   document.addEventListener("keydown", (e) => {
@@ -728,6 +791,8 @@
     segmented.querySelectorAll("[data-auth-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.authTab === tab)));
     loginForm.hidden = tab !== "login";
     registerForm.hidden = tab !== "register";
+    hidePasswords(loginForm);
+    hidePasswords(registerForm);
     authTitle.textContent = AUTH_TITLES[tab];
     clearErrors(loginForm);
     clearErrors(registerForm);
@@ -751,6 +816,8 @@
     authModal.setAttribute("aria-hidden", "true");
     loginForm.reset();
     registerForm.reset();
+    hidePasswords(loginForm);
+    hidePasswords(registerForm);
     setBusy(loginForm, false);
     setBusy(registerForm, false);
     lockScroll(false);
