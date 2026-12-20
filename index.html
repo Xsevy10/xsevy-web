@@ -6,6 +6,15 @@
   <title>xsevy</title>
   <meta name="description" content="xsevy — mjesto za slike koje vrijedi sačuvati." />
 
+  <!-- Ikona aplikacije -->
+  <link rel="icon" href="favicon.ico" sizes="32x32" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="manifest" href="site.webmanifest" />
+  <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#141019" media="(prefers-color-scheme: dark)" />
+  <meta name="apple-mobile-web-app-title" content="xsevy" />
+
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -165,7 +174,7 @@
         </label>
         <label class="field">
           <span>Lozinka</span>
-          <input name="password" type="password" autocomplete="current-password" placeholder="Najmanje 6 znakova" />
+          <input name="password" type="password" autocomplete="current-password" placeholder="Tvoja lozinka" />
         </label>
         <p class="form-error" aria-live="polite"></p>
         <button class="btn btn-primary btn-block" type="submit">Prijavi se</button>
@@ -184,7 +193,7 @@
         <div class="field-row">
           <label class="field">
             <span>Lozinka</span>
-            <input name="password" type="password" autocomplete="new-password" placeholder="Min. 6 znakova" />
+            <input name="password" type="password" autocomplete="new-password" placeholder="Min. 8 znakova" />
           </label>
           <label class="field">
             <span>Ponovi</span>
